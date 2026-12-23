@@ -159,3 +159,17 @@ button:hover:not(:disabled) { box-shadow: 0 6px 22px -10px rgba(165, 180, 252, 0
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   button:hover:not(:disabled), .rt-card:hover { transform: none; }
 }
+
+:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 2px;
+}
+
+summary:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 2px;
+}
+
+details > summary {
+  list-style-position: outside;
+}

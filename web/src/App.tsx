@@ -50,6 +50,7 @@ import {
 import { HistoryPanel } from "./HistoryPanel";
 import { ramSpeedText } from "./ramSpeed";
 import { CountUp, ScanProgressBar, type ScanProgressState } from "./ScanMotion";
+import { GROUP_ORDER, GROUP_TEXT, groupFindings, isBiosFinding, hasDetails, plainSummary, plainTitle, summaryHeadline, topThings } from "./plainFindings";
 import { actionsForFinding, type CardAction } from "./cardActions";
 import { jumpTo, linksForFinding } from "./links";
 import { OverlayPanel, StartupPanel } from "./StartupPanel";
@@ -71,7 +72,7 @@ import {
 } from "./helperConnection";
 import { formatBytes } from "./privacy";
 import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
-import type { BackupItem, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
+import type { BackupItem, Finding, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
 
 const defaultConfig: SiteConfig = {
   autoSendReport: true,
@@ -502,6 +503,7 @@ export default function App() {
 
   async function onFixAll() {
     if (!report) return;
+    if (!window.confirm("Apply every quick fix RodTune found? Each change is backed up, and Undo last change can put it back.")) return;
     setBusy(true);
     try {
       if (demoMode) {
@@ -801,22 +803,22 @@ export default function App() {
       {view === "dashboard" && !connected && (
         <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="grid gap-4 md:grid-cols-2">
           <Card>
-            <h2 className="text-lg font-semibold">What RodTune checks</h2>
-            <ul className="mt-3 space-y-2 text-sm text-zinc-300">
-              <li>CPU, BIOS, RAM speed, GPU, PCIe link, and monitor Hz</li>
-              <li>Drive type, HDD game installs, DXCache, and Temp bloat</li>
-              <li>Game Mode, HAGS, VRR, Game DVR, overlays, and uptime</li>
-              <li>Network adapter, DNS, thermals, startup apps, and Defender exclusions</li>
-            </ul>
+            <h2 className="text-lg font-semibold">How it works</h2>
+            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-zinc-300">
+              <li>Download the helper and double-click it.</li>
+              <li>It scans your PC and opens this page with the results.</li>
+              <li>Start with the top 3 things. Fix what you want, and undo any change later.</li>
+            </ol>
+            <p className="mt-4 text-sm text-zinc-400">It checks your RAM speed, monitor refresh rate, Windows gaming settings, graphics drivers, startup apps, and more. Nothing changes until you press a Fix button.</p>
+            <details className="mt-3 text-sm text-zinc-400">
+              <summary className="cursor-pointer underline">Windows shows a warning when I open it</summary>
+              <p className="mt-2">Windows SmartScreen may say "Windows protected your PC" because the helper is a small tool without a paid certificate. Click <strong>More info</strong>, then <strong>Run anyway</strong>. If your browser warns about the download, choose to keep it.</p>
+            </details>
           </Card>
           <Card>
             <h2 className="text-lg font-semibold">{helperReachable ? "RodTune helper is running" : HELPER_MISSING_TITLE}</h2>
             {!helperReachable && (
-              <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-zinc-400">
-                <li>Download RodTune-Helper.exe.</li>
-                <li>Double-click the file. The browser may save it as RodTune-Helper(1).exe.</li>
-                <li>This page checks every few seconds and connects when the helper starts.</li>
-              </ol>
+              <p className="mt-2 text-sm text-zinc-400">Download it, then double-click the file. This page connects by itself within a few seconds. The file may be named RodTune-Helper(1).exe, which is fine.</p>
             )}
               <label className="mt-4 block text-sm text-zinc-300">
               Your name or Discord handle (needed before auto-send)
@@ -824,7 +826,7 @@ export default function App() {
               {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
             </label>
             <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
-            <p className="mt-3 text-sm text-zinc-500">Double-click RodTune-Helper.exe. It opens this site already paired. If you opened the site first, enter the 6-character code from the tray tooltip.</p>
+            <p className="mt-3 text-sm text-zinc-500">If this page does not connect, enter the 6-character code shown in the helper tray tooltip.</p>
             <p className="mt-2 text-sm text-zinc-500">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay.</p>
             <div className="mt-4 flex gap-2">
               <input className="w-28 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 uppercase" maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
@@ -903,11 +905,11 @@ export default function App() {
               <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !payload} onClick={() => report && void ensureReportName(report).then((name) => submitReport(report, report.appliedFixes.length ? "updated" : "scan", name))}>
                 {report.appliedFixes.length ? "Resend Updated Report" : "Send Report"}
               </button>
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => setPreviewOpen((open) => !open)}>Preview payload</button>
+              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => setPreviewOpen((open) => !open)}>{previewOpen ? "Hide report preview" : "Preview report"}</button>
               {copyFallback && payload && (
                 <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => void navigator.clipboard.writeText(payloadMarkdown(payload))}>Copy Report</button>
               )}
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={() => void onUndo()}>Undo / Restore</button>
+              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={() => void onUndo()} title="Undo the last change RodTune made">Undo last change</button>
             </div>
             <label className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
               <input type="checkbox" checked={restorePoint} onChange={(event) => setRestorePoint(event.target.checked)} />
@@ -922,40 +924,39 @@ export default function App() {
             </AnimatePresence>
           </Card>
 
-          <section className="space-y-3">
-            {report.findings.slice().sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).map((finding, index) => (
-              <motion.div key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: Math.min(index, 14) * 0.06 }}>
-                <Card>
-                  <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                    <div>
-                      <p className={severityClass(finding.severity)}>{severityLabel(finding.severity)}</p>
-                      <h3 className="mt-1 text-base font-semibold">{finding.title}</h3>
-                      <p className="mt-1 text-sm text-zinc-400">{finding.detail}</p>
-                      {(finding.id === "display-stability" || finding.id === "kernel-power") && (
-                        <ul className="mt-2 space-y-1 text-xs text-zinc-500">
-                          {(report.displayStability?.recentEvents ?? []).filter((event) => finding.id === "kernel-power" ? event.kernelPower : !event.kernelPower).slice(0, 4).map((event) => (
-                            <li key={event.timeUtc + event.eventId}>{formatStamp(event.timeUtc)} · {event.source} {event.eventId}: {event.excerpt || "No message excerpt."}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {linksForFinding(finding.id).filter((link) => !link.href.startsWith("#guide-") || report.guides.some((guide) => `#${guide.id}` === link.href)).map((link) => (
-                        <button key={link.href + link.label} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm" onClick={() => jumpTo(link.href, () => setTipsOpen(true))}>{link.label}</button>
-                      ))}
-                      {actionsForFinding(finding, report).map((action) => (
-                        <button key={JSON.stringify(action)} className={"fix-btn rounded-lg bg-zinc-100 px-3 py-2 text-sm font-semibold text-zinc-950" + (action.kind === "fix" && fixStates[action.fix] ? " fix-btn-" + fixStates[action.fix] : "")} disabled={busy} onClick={() => void runCardAction(action)}>
-                          <span className="fix-btn-label">{action.label}</span>
-                          {action.kind === "fix" && fixStates[action.fix] === "working" && <span className="fix-btn-state"><span className="fix-spinner" /></span>}
-                          {action.kind === "fix" && fixStates[action.fix] === "done" && <span className="fix-btn-state fix-check" aria-label="Done">&#10003;</span>}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </Card>
-              </motion.div>
-            ))}
-          </section>
+          <TopSummary report={report} busy={busy} onAction={(action) => void runCardAction(action)} fixStates={fixStates} />
+
+          {GROUP_ORDER.map((group) => {
+            const items = groupFindings(report.findings)[group];
+            if (items.length === 0) return null;
+            const cards = (
+              <div className="space-y-3">
+                {items.map((finding, index) => (
+                  <motion.div key={finding.id} id={"finding-" + finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: Math.min(index, 14) * 0.06 }} className="scroll-mt-6">
+                    <FindingCard finding={finding} report={report} busy={busy} fixStates={fixStates} onAction={(action) => void runCardAction(action)} onGuide={() => setTipsOpen(true)} />
+                  </motion.div>
+                ))}
+              </div>
+            );
+            if (group === "good") {
+              return (
+                <details key={group} className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+                  <summary className="cursor-pointer text-lg font-semibold">{GROUP_TEXT.good.title} ({items.length})</summary>
+                  <p className="mt-1 text-sm text-zinc-400">{GROUP_TEXT.good.blurb}</p>
+                  <div className="mt-3">{cards}</div>
+                </details>
+              );
+            }
+            return (
+              <section key={group} className="space-y-3" aria-labelledby={"group-" + group}>
+                <div>
+                  <h2 id={"group-" + group} className="text-lg font-semibold">{GROUP_TEXT[group].title} <span className="text-sm font-normal text-zinc-500">({items.length})</span></h2>
+                  <p className="text-sm text-zinc-400">{GROUP_TEXT[group].blurb}</p>
+                </div>
+                {cards}
+              </section>
+            );
+          })}
 
           <section id="display-stability" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
             <div className="flex items-start justify-between gap-3">
@@ -1054,7 +1055,7 @@ export default function App() {
       )}
 
       {view === "dashboard" && <ScanProgressBar state={scanProgress} />}
-      <p className="mt-8 text-sm text-zinc-500">{displayStatus(status, connected)}</p>
+      <p className="mt-8 text-sm text-zinc-500" role="status" aria-live="polite">{scanProgress ? "" : displayStatus(status, connected)}</p>
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}
@@ -1171,4 +1172,135 @@ function applyDemoFix(report: ScanReport, fix: string, startupIds: string[]): Sc
   next.healthGrade = next.healthScore >= 90 ? "A" : next.healthScore >= 80 ? "B" : next.healthScore >= 70 ? "C" : next.healthScore >= 60 ? "D" : "F";
   void startupIds;
   return next;
+}
+
+type FixStates = Record<string, "working" | "done">;
+
+function isPrimaryAction(action: CardAction, finding: Finding): boolean {
+  if (action.kind === "fix") return true;
+  if (action.kind === "bios") return isBiosFinding(finding);
+  return action.kind === "guide" && (action.href === "#startup-apps" || action.href === "#overlays");
+}
+
+function ActionButton({ action, busy, fixStates, onAction, primary }: { action: CardAction; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void; primary: boolean }) {
+  const state = action.kind === "fix" ? fixStates[action.fix] : undefined;
+  const look = primary
+    ? "bg-zinc-100 font-semibold text-zinc-950"
+    : "border border-zinc-700 text-zinc-200";
+  return (
+    <button className={"fix-btn rounded-lg px-3 py-2 text-sm " + look + (state ? " fix-btn-" + state : "")} disabled={busy} onClick={() => onAction(action)}>
+      <span className="fix-btn-label">{action.label}</span>
+      {state === "working" && <span className="fix-btn-state"><span className="fix-spinner" /></span>}
+      {state === "done" && <span className="fix-btn-state fix-check" aria-label="Done">&#10003;</span>}
+    </button>
+  );
+}
+
+function splitActions(finding: Finding, report: ScanReport) {
+  const links = linksForFinding(finding.id)
+    .filter((link) => !link.href.startsWith("#guide-") || report.guides.some((guide) => "#" + guide.id === link.href))
+    .map((link) => ({ kind: "guide", href: link.href, label: link.label }) as CardAction);
+  const all = [...actionsForFinding(finding, report), ...links];
+  const seen = new Set<string>();
+  const unique = all.filter((action) => {
+    const key = action.kind === "guide" ? "guide:" + action.href : action.kind === "fix" ? "fix:" + action.fix : JSON.stringify(action);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  let primary = unique.filter((action) => isPrimaryAction(action, finding));
+  let more = unique.filter((action) => !isPrimaryAction(action, finding));
+  if (primary.length === 0 && more.length > 0) {
+    primary = [more[0]];
+    more = more.slice(1);
+  }
+  return { primary, more };
+}
+
+function FindingCard({ finding, report, busy, fixStates, onAction, onGuide }: { finding: Finding; report: ScanReport; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void; onGuide: () => void }) {
+  const { primary, more } = splitActions(finding, report);
+  const details = hasDetails(finding);
+  const events = (finding.id === "display-stability" || finding.id === "kernel-power")
+    ? (report.displayStability?.recentEvents ?? []).filter((event) => finding.id === "kernel-power" ? event.kernelPower : !event.kernelPower).slice(0, 4)
+    : [];
+  void onGuide;
+  return (
+    <Card>
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
+          <p className={severityClass(finding.severity)}>{severityLabel(finding.severity)}</p>
+          <h3 className="mt-1 text-base font-semibold">{plainTitle(finding)}</h3>
+          <p className="mt-1 text-sm text-zinc-400">{plainSummary(finding)}</p>
+          {details && (
+            <details className="mt-2 text-sm text-zinc-500">
+              <summary className="cursor-pointer select-none text-xs text-zinc-400 underline">Details</summary>
+              <p className="mt-1">{finding.detail}</p>
+              {events.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-zinc-500">
+                  {events.map((event) => (
+                    <li key={event.timeUtc + event.eventId}>{formatStamp(event.timeUtc)} · {event.source} {event.eventId}: {event.excerpt || "No message excerpt."}</li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          )}
+        </div>
+        {(primary.length > 0 || more.length > 0) && (
+          <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
+            <div className="flex flex-wrap gap-2">
+              {primary.map((action) => <ActionButton key={JSON.stringify(action)} action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary />)}
+            </div>
+            {more.length > 0 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer select-none text-xs text-zinc-400 underline">More options</summary>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {more.map((action) => <ActionButton key={JSON.stringify(action)} action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary={false} />)}
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function TopSummary({ report, busy, fixStates, onAction }: { report: ScanReport; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void }) {
+  const top = topThings(report, 3);
+  return (
+    <Card>
+      <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">Start here</p>
+      <h2 className="mt-1 text-lg font-semibold">{summaryHeadline(report)}</h2>
+      {top.length > 0 && (
+        <ol className="mt-3 space-y-2">
+          {top.map((finding, index) => {
+            const { primary } = splitActions(finding, report);
+            const action = primary[0];
+            return (
+              <li key={finding.id} className="flex flex-col gap-2 rounded-lg border border-zinc-800 p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-semibold">{index + 1}</span>
+                  <div>
+                    <button className="text-left text-sm font-semibold hover:underline" onClick={() => jumpToFinding(finding.id)}>{plainTitle(finding)}</button>
+                    <p className="text-xs text-zinc-400">{plainSummary(finding)}</p>
+                  </div>
+                </div>
+                {action && <ActionButton action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary />}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </Card>
+  );
+}
+
+function jumpToFinding(id: string) {
+  const node = document.getElementById("finding-" + id);
+  if (!node) return;
+  const parent = node.closest("details");
+  if (parent) parent.open = true;
+  node.scrollIntoView({ behavior: "smooth", block: "center" });
+  node.classList.add("anchor-flash");
+  window.setTimeout(() => node.classList.remove("anchor-flash"), 1600);
 }

@@ -1,3 +1,4 @@
+import { formatRamSpeed } from "./ramSpeed";
 import type { ScanReport } from "./types";
 
 export interface BaselineSnapshot {
@@ -59,7 +60,7 @@ export function diffBaseline(before: BaselineSnapshot, report: ScanReport): stri
     lines.push(`Score ${before.healthScore} -> ${report.healthScore}`);
   }
   if (before.ramMhz !== report.hardware.ramConfiguredMhz) {
-    lines.push(`RAM ${before.ramMhz} MHz -> ${report.hardware.ramConfiguredMhz} MHz`);
+    lines.push(`RAM ${formatRamSpeed(before.ramMhz)} -> ${formatRamSpeed(report.hardware.ramConfiguredMhz)}`);
   }
   const freed = before.cacheBytes - report.hardware.caches.totalBytes;
   if (freed > 50_000_000) {

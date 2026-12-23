@@ -45,9 +45,19 @@ export const demoReport: ScanReport = {
   },
   findings: [
     {
+      id: "windows-search-ok",
+      title: "Windows Search",
+      detail: "Windows 11 search looks normal from here. If search still opens blank or does nothing, run Repair Windows Search.",
+      severity: "Good",
+      fix: "None",
+      requiresAdmin: true,
+      requiresReboot: false,
+      category: "Windows"
+    },
+    {
       id: "xmp",
       title: "RAM is running at a JEDEC speed",
-      detail: "DDR5 is configured at 4800 MHz. That usually means EXPO is off in BIOS, which costs FPS and 1% lows.",
+      detail: "DDR5 is running at 4800 MT/s (2400 MHz clock). That usually means EXPO is off in BIOS, which costs FPS and 1% lows.",
       severity: "ActionNeeded",
       fix: "None",
       requiresAdmin: false,
@@ -190,6 +200,11 @@ export const demoReport: ScanReport = {
       body: "If a secondary monitor hitches, turn off hardware acceleration in Discord and Chrome, then restart those apps."
     },
     {
+      id: "guide-windows-search",
+      title: "Windows Search opens blank or does nothing",
+      body: "Repair Windows Search on the Windows Search card does these steps for you: it closes the search window process (SearchHost.exe on Windows 11, SearchApp.exe on Windows 10) so it relaunches, sets the Windows Search service to Automatic (Delayed Start) and starts it, re-registers the search package, turns off Bing web results on Windows 10 only, and restarts Explorer. Changes are backed up, so Undo restores them. If search is still blank, restart the PC."
+    },
+    {
       id: "guide-discord",
       title: "Turn off Discord overlay and hardware acceleration",
       body: "In Discord, open User Settings, Overlay, and turn off Enable in-game overlay. Then turn off Hardware Acceleration."
@@ -251,7 +266,7 @@ export const demoHistory: HistoryScan[] = [
       healthGrade: "F",
       cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
       gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
-      ram: "32.0 GB DDR5 @ 4800 MHz (XMP/EXPO likely off)",
+      ram: "32.0 GB DDR5 @ 4800 MT/s (2400 MHz clock) (XMP/EXPO likely off)",
       powerPlan: "Balanced",
       monitors: ["LG ULTRAGEAR+ (primary) 60 Hz, max 240 Hz"],
       issues: ["RAM is running at a JEDEC speed", "Monitor is not using its full refresh rate"],
@@ -275,7 +290,7 @@ export const demoHistory: HistoryScan[] = [
       healthGrade: "D",
       cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
       gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
-      ram: "32.0 GB DDR5 @ 4800 MHz (XMP/EXPO likely off)",
+      ram: "32.0 GB DDR5 @ 4800 MT/s (2400 MHz clock) (XMP/EXPO likely off)",
       powerPlan: "High performance",
       monitors: ["LG ULTRAGEAR+ (primary) 240 Hz, max 240 Hz"],
       issues: ["RAM is running at a JEDEC speed"],
@@ -299,13 +314,13 @@ export const demoHistory: HistoryScan[] = [
       healthGrade: "B",
       cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
       gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
-      ram: "32.0 GB DDR5 @ 6000 MHz",
+      ram: "32.0 GB DDR5 @ 6000 MT/s (3000 MHz clock)",
       powerPlan: "High performance",
       monitors: ["LG ULTRAGEAR+ (primary) 240 Hz, max 240 Hz"],
       issues: ["None. This PC looks healthy for gaming."],
       appliedFixes: ["Power plan set to High Performance.", "Xbox Game DVR background recording is off."],
       scannedAtUtc: "2026-12-22T16:40:00Z",
-      beforeAfter: ["Health 68 to 81", "RAM 4800 MHz to 6000 MHz"],
+      beforeAfter: ["Health 68 to 81", "RAM 4800 MT/s (2400 MHz clock) to 6000 MT/s (3000 MHz clock)"],
       displayStability: "TDR 1, NVIDIA 0, AMD 0, unexpected restarts 0",
       undoneFixes: ["Restored mouse acceleration."]
     }

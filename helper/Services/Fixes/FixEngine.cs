@@ -21,7 +21,9 @@ public sealed class FixEngine
         FixKind.DisableNicInterruptModeration or
         FixKind.DisableNicFlowControl or
         FixKind.RaiseTdrDelay or
-        FixKind.DisableFastStartup;
+        FixKind.DisableFastStartup or
+        FixKind.RepairWindowsSearch or
+        FixKind.RebuildSearchIndex;
 
     public FixResult Apply(FixKind kind, ScanReport report, IReadOnlyList<StartupApp>? selectedStartup = null, bool createRestorePoint = false)
     {
@@ -58,6 +60,8 @@ public sealed class FixEngine
             FixKind.StopBackgroundHogs => StopBackgroundHogs(report),
             FixKind.RaiseTdrDelay => RaiseTdrDelay(),
             FixKind.DisableFastStartup => DisableFastStartup(),
+            FixKind.RepairWindowsSearch => WindowsSearchRepair.Repair(_backups),
+            FixKind.RebuildSearchIndex => WindowsSearchRepair.RebuildIndex(),
             _ => new FixResult { Success = false, Message = "Unknown fix." }
         };
     }
@@ -94,6 +98,11 @@ public sealed class FixEngine
             foreach (var entry in record.Registry)
             {
                 RegistryWriter.Restore(entry);
+            }
+
+            if (record.Service is not null)
+            {
+                WindowsSearchRepair.RestoreService(record.Service);
             }
 
             if (record.Startup.Count > 0)

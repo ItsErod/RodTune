@@ -241,6 +241,7 @@ export default function App() {
     if (connectLockRef.current) return;
     connectLockRef.current = true;
     setBusy(true);
+    if (scanAfter) setScanProgress("running");
     try {
       const alive = await pingHelper(next.port);
       if (!alive) {
@@ -278,6 +279,7 @@ export default function App() {
     } finally {
       connectLockRef.current = false;
       setBusy(false);
+      if (scanAfter) setScanProgress(null);
     }
   }
 
@@ -911,7 +913,6 @@ export default function App() {
               <input type="checkbox" checked={restorePoint} onChange={(event) => setRestorePoint(event.target.checked)} />
               Create a Windows System Restore point before elevated fixes
             </label>
-            <ScanProgressBar state={scanProgress} />
             <AnimatePresence>
               {previewOpen && payload && (
                 <motion.pre initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-4 overflow-auto rounded-lg bg-zinc-950 p-4 text-xs text-zinc-300">
@@ -1052,6 +1053,7 @@ export default function App() {
         </motion.div>
       )}
 
+      {view === "dashboard" && <ScanProgressBar state={scanProgress} />}
       <p className="mt-8 text-sm text-zinc-500">{displayStatus(status, connected)}</p>
       {biosTopic && report && (
         <BiosModal

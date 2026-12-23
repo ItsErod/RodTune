@@ -64,7 +64,7 @@ public static class ReportAnalyzer
         }
 
         // Reports that did not come from the v1.3.2 scanner have no XmpState. Work it out from the configured MT/s.
-        if (string.IsNullOrWhiteSpace(hw.XmpState))
+        if (string.IsNullOrWhiteSpace(hw.XmpState) || hw.XmpState == "Unknown")
         {
             hw.XmpState = MemorySpeed.EvaluateXmp(hw.RamType, hw.RamConfiguredMts, hw.RamRatedMts).ToString();
         }

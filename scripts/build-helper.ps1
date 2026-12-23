@@ -10,11 +10,11 @@ Set-Location $root
 # Tests target net8.0. Newer SDKs and runtimes, including a PC with only .NET 10, need roll-forward.
 $env:DOTNET_ROLL_FORWARD = "LatestMajor"
 
+# Simple (non-advanced) function on purpose: an advanced function binds leading dashes such as
+# -o or -p:... as its own parameters, which breaks under Windows PowerShell 5.1.
 function Invoke-Native {
-    param(
-        [Parameter(Mandatory = $true)][string]$FilePath,
-        [Parameter(ValueFromRemainingArguments = $true)][string[]]$ArgumentList
-    )
+    $FilePath = [string]$args[0]
+    $ArgumentList = @($args | Select-Object -Skip 1)
 
     & $FilePath @ArgumentList
     if ($LASTEXITCODE -ne 0) {

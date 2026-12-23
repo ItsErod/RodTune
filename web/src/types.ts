@@ -50,6 +50,7 @@ export interface Finding {
   requiresAdmin: boolean;
   requiresReboot: boolean;
   category: string;
+  biosOnly?: boolean;
 }
 
 export interface GuideCard {

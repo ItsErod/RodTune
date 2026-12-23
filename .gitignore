@@ -2,23 +2,21 @@
 bin/
 obj/
 [Bb]uild/
-[Dd]ebug/
-[Rr]elease/
 publish/
 artifacts/
 *.user
 *.suo
-*.userosscache
-*.sln.docstates
 .vs/
 *.nupkg
-project.lock.json
-project.fragment.lock.json
+
+## Node
+node_modules/
+web/dist/
+web/node_modules/
 
 ## App output
-RodTune-portable.zip
-RodTune-Setup.exe
-RodTune.exe
+RodTune-Helper.exe
+RodTune-web.zip
 scan.json
 *.pdb
 

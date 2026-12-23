@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
+  background: #0f1115;
+  color: #e8ecf1;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top left, rgba(61, 220, 151, 0.08), transparent 32%),
+    radial-gradient(circle at top right, rgba(91, 140, 255, 0.08), transparent 28%),
+    #0f1115;
+}
+
+button, input {
+  font: inherit;
+}

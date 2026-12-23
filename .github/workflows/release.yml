@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   release:
-    name: Portable exe and installer
+    name: Helper and web bundle
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -21,12 +21,19 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Test
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Test helper core
         run: dotnet test RodTune.sln -c Release
 
-      - name: Publish portable exe
+      - name: Publish helper
         run: >
-          dotnet publish src/RodTune/RodTune.csproj
+          dotnet publish helper/RodTune.Helper.csproj
           -c Release
           -r win-x64
           --self-contained true
@@ -37,29 +44,20 @@ jobs:
           -p:DebugType=none
           -o publish
 
-      - name: Package zip
-        shell: pwsh
+      - name: Build web UI
+        working-directory: web
         run: |
-          Copy-Item LICENSE publish/LICENSE.txt
-          Copy-Item README.md publish/README.md
-          Compress-Archive -Path publish/RodTune.exe, publish/LICENSE.txt, publish/README.md -DestinationPath RodTune-portable.zip -Force
+          npm ci
+          npm run build
 
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
-
-      - name: Build installer
+      - name: Package web dist
         shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
-          & $iscc installer\RodTune.iss
-          if (-not (Test-Path "RodTune-Setup.exe")) { throw "RodTune-Setup.exe was not produced." }
+        run: Compress-Archive -Path web/dist/* -DestinationPath RodTune-web.zip -Force
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            publish/RodTune.exe
-            RodTune-portable.zip
-            RodTune-Setup.exe
+            publish/RodTune-Helper.exe
+            RodTune-web.zip
           generate_release_notes: true

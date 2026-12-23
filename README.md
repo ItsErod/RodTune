@@ -1,90 +1,83 @@
 # RodTune
 
-RodTune is a portable Windows 10/11 app that scans a gaming PC in a few seconds, explains what is hurting FPS and 1% lows in plain English, and applies one-click fixes that stay anti-cheat safe. Every automatic change is backed up first, and Undo restores the previous state.
+RodTune is an open-source gaming PC health check. The dashboard lives on the web at [https://rodtune.erod.dev](https://rodtune.erod.dev). The Windows download is a quiet local helper, `RodTune-Helper.exe`, that scans the PC, applies anti-cheat-safe fixes, and can remove itself when you are done.
 
-Send `RodTune.exe` to a friend on Discord. They can scan without administrator rights, copy a clean hardware summary, and only see a UAC prompt if they click a fix that actually needs admin.
+A friend can double-click the helper. Their browser opens the site already paired, the scan starts, and they get a plain-English FPS and 1% low report.
+
+## How the pieces fit
+
+- **Web UI (`web/`)**: React dashboard for connect, scan results, fixes, undo, Demo Mode, and Send Report to Erod.
+- **Local helper (`helper/`)**: A self-contained Windows exe that binds only to `127.0.0.1`, shows a tray icon, and serves a token-protected local API.
+- **Report function (`functions/api/report.ts`)**: Cloudflare Pages Function that forwards a sanitized report to `REPORT_WEBHOOK_URL`.
+
+The helper never listens on a public interface. The site talks to it over localhost after pairing.
+
+## Security model
+
+- The helper binds to `127.0.0.1` on port `47821`, with fallback ports if that one is busy.
+- Browser calls must come from `https://rodtune.erod.dev`, `http://localhost:*`, or `http://127.0.0.1:*`.
+- Every scan, fix, undo, and cleanup call needs the per-session pairing token.
+- Launching the helper opens `https://rodtune.erod.dev/?port=47821&token=...` so pairing is automatic.
+- A 6-character tray code is available if the site was opened first.
+- Local development can start the helper with `--local-url http://localhost:5173`.
+
+Scanning does not need administrator rights. UAC appears only when a fix writes a machine-wide setting.
 
 ## What RodTune checks
 
-The scan is read-only. It looks at the hardware and Windows settings that most often cost frames or 1% lows:
+- CPU, cores, threads, BIOS version and date, and the Windows power plan
+- RAM size, stick layout, and configured speed, with a flag when XMP or EXPO looks off
+- GPU, VRAM, driver version and date, Resizable BAR when detectable, and monitor Hz versus the highest supported rate
+- Drive free space, NVIDIA `DXCache`, AMD `DxCache`, and Temp folder size
+- Game Mode, HAGS, Xbox Game DVR, mouse acceleration, startup launchers, and Defender exclusions for detected game libraries
 
-- **CPU and motherboard:** CPU model, cores and threads, BIOS version and date, and the active Windows power plan. Balanced or Power Saver is flagged on desktops.
-- **RAM and XMP/EXPO:** Total memory, stick layout, and configured clock. DDR4 at or below 2666 MHz, or DDR5 at or below 4800 MHz, is treated as a likely XMP/EXPO miss.
-- **GPU and display:** GPU model, VRAM, driver version and date, Resizable BAR when it can be detected, and each monitor's current refresh rate versus the highest rate Windows reports. A 120 Hz or faster panel stuck at 60 Hz is flagged.
-- **Storage and caches:** Free space on fixed drives (flagged under 15% free), plus the size of NVIDIA `DXCache`, AMD `DxCache`, user Temp, and Windows Temp.
-- **Windows gaming settings:** Game Mode, Hardware-Accelerated GPU Scheduling (HAGS), Xbox Game DVR background recording, Enhance Pointer Precision, common startup launchers, and whether detected game libraries are excluded from Defender real-time scanning.
+## Safe fixes, backups, and undo
 
-The report is tailored to the machine in front of you. A Ryzen CPU gets a Curve Optimizer guide card. An X3D chip gets an extra stability note. Findings are color coded as Good, Warning, or Action Needed, with an overall health score and letter grade.
+RodTune can enable High Performance power, Game Mode, and HAGS, disable Game DVR and mouse acceleration, clean shader caches and Temp folders, add Defender exclusions for game libraries, and disable selected startup apps.
 
-## One-click fixes
+It never uses registry priority or IFEO hacks, timer-resolution hacks, a global Defender disable, blind MPO disable, or game-file edits. Vanguard and other anti-cheat services are never touched. Cache cleaning never touches Downloads or Documents.
 
-These changes are ordinary Windows gaming settings. They do not patch game files, inject into processes, or touch anti-cheat services.
+Before every fix, the helper writes a timestamped JSON backup to `%LOCALAPPDATA%\RodTune\backups\`. Undo restores that state. Cache cleaning cannot restore deleted files.
 
-- Enable High Performance (or Ultimate Performance) power plan
-- Enable Windows Game Mode
-- Enable HAGS (reboot required)
-- Disable Xbox Game DVR and background capture
-- Disable mouse acceleration (Enhance Pointer Precision)
-- Clean NVIDIA/AMD shader caches and Temp folders (Downloads and Documents are never touched)
-- Add Windows Defender exclusions for detected game library folders (Defender stays on)
-- Disable selected startup apps with checkboxes, after backing up the original Run values
+BIOS, driver, overlay, and refresh-rate items stay as manual guide cards.
 
-RodTune never includes registry priority or IFEO hacks, timer-resolution hacks, global Defender disable, blind MPO disable, or game-file edits. Those tricks are a common source of anti-cheat trouble and unstable systems.
+## Send Report to Erod
 
-## Why the fixes are anti-cheat safe
+After a scan, the site can send a sanitized report to Erod. Friends can enter a name or Discord handle, preview the exact payload, and turn auto-send off. The payload includes hardware, health score, top issues, and applied fixes. It does not include a Windows username, IP address, serial number, or personal file path.
 
-Vanguard, Easy Anti-Cheat, BattlEye, Javelin, Ricochet, and similar services look for tampering with the game, the kernel, or protected processes. RodTune only reads public Windows APIs and writes documented user or machine settings that Windows itself exposes:
+`POST /api/report` validates size and schema, sanitizes again, and forwards the report:
 
-- Power plans through `powercfg`
-- Game Mode, Game DVR, mouse, and HAGS through their normal registry values
-- Startup entries the user chooses, never Vanguard (`vgc`, `vgtray`, `vgk`) or other anti-cheat services
-- Defender folder exclusions, which leave real-time protection running
+- Discord webhook URLs receive a rich embed
+- Any other webhook receives clean JSON, with `Authorization: Bearer <REPORT_WEBHOOK_SECRET>` when that secret is set
 
-BIOS items such as XMP/EXPO, Resizable BAR, and monitor refresh rate are guide cards only. RodTune does not write firmware.
+If `REPORT_WEBHOOK_URL` is missing, the function returns a friendly fallback and the site offers **Copy Report**.
 
-## Backups and Undo
+## Done and clean up
 
-Before any fix, RodTune writes a timestamped JSON backup to:
+**Done & Clean Up** tells the helper to quit and delete `RodTune-Helper.exe`. A checkbox chooses whether to keep or delete the undo backup folder.
 
-```text
-%LOCALAPPDATA%\RodTune\backups\
+## Demo Mode
+
+Demo Mode shows a sample dashboard with no helper, so anyone can preview the site.
+
+## Local development
+
+Web UI:
+
+```bash
+cd web
+npm install
+npm run dev
 ```
 
-The backup stores the exact prior registry values, power plan GUID, startup commands, and any Defender exclusions RodTune added. **Undo / Restore** puts that state back.
-
-Cache cleaning is the exception: deleted Temp and shader-cache files cannot be restored. Games rebuild shader caches on the next launch. The backup still records that the clean ran.
-
-When an elevated fix is applied, you can optionally ask Windows to create a System Restore point first. That option needs administrator rights and a working System Restore configuration.
-
-Scanning never asks for admin. UAC appears only when you click a fix that writes machine-wide settings, such as HAGS, Defender exclusions, or Windows Temp.
-
-## Copy for Discord
-
-**Copy for Discord** puts a compact Markdown summary on the clipboard: CPU, GPU, RAM speed, monitor Hz, health score, top issues, and what was fixed in this session. Usernames, IP addresses, serial numbers, and personal file paths are stripped.
-
-## How to use
-
-1. Download `RodTune.exe` or `RodTune-portable.zip` from [Releases](https://github.com/ItsErod/RodTune/releases). No .NET install is required.
-2. Run the exe. RodTune scans on launch. Click **Scan PC** to refresh.
-3. Read the health score and the Action Needed cards first.
-4. Click **Fix** on a safe Windows item, or follow a manual guide card for BIOS and driver work.
-5. Use **Undo / Restore** if you want the previous settings back.
-6. Click **Copy for Discord** and paste the summary to a friend.
-
-An optional installer, `RodTune-Setup.exe`, is published with each release. The portable exe is the main way to share RodTune.
-
-## Build from source
-
-You need the .NET 8 SDK on Windows.
+Helper on Windows:
 
 ```powershell
-dotnet restore RodTune.sln
-dotnet build RodTune.sln -c Release
-dotnet test RodTune.sln -c Release
-dotnet publish src/RodTune/RodTune.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+dotnet publish helper/RodTune.Helper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+.\publish\RodTune-Helper.exe --local-url http://localhost:5173
 ```
 
-GitHub Actions builds and tests every push and pull request on `windows-latest`. Tags named `v*` publish `RodTune.exe`, `RodTune-portable.zip`, and `RodTune-Setup.exe`.
+Cloudflare Pages should build `web`, publish `web/dist`, and keep `functions/` at the repo root. Set `REPORT_WEBHOOK_URL` and optional `REPORT_WEBHOOK_SECRET` in the Pages project.
 
 ## License
 

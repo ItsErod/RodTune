@@ -173,6 +173,11 @@ public sealed class HardwareScanner
             }
 
             report.Hardware.GpuDriverVersion = Wmi.String(gpu, "DriverVersion") ?? "Unknown";
+            report.Hardware.GpuVendor = name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase) ? "NVIDIA"
+                : name.Contains("AMD", StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase) ? "AMD"
+                : name.Contains("Intel", StringComparison.OrdinalIgnoreCase) ? "Intel"
+                : "Unknown";
+            report.Hardware.GpuDriverDisplay = ReadFriendlyDriverVersion(report.Hardware.GpuVendor, report.Hardware.GpuDriverVersion);
             var driverDate = Wmi.CimDate(Wmi.String(gpu, "DriverDate"));
             report.Hardware.GpuDriverDate = driverDate?.ToString("yyyy-MM-dd") ?? "Unknown";
             report.Hardware.GpuDriverLooksOld = HardwareRules.DriverLooksOld(driverDate, DateTime.UtcNow);
@@ -180,6 +185,34 @@ public sealed class HardwareScanner
         }
 
         DetectResizableBar(report);
+    }
+
+    private static string ReadFriendlyDriverVersion(string vendor, string wmiVersion)
+    {
+        if (vendor == "AMD")
+        {
+            var release = RegistryReader.GetString(RegistryHive.LocalMachine, @"SOFTWARE\AMD\CN", "ReleaseVersion")
+                          ?? RegistryReader.GetString(RegistryHive.LocalMachine, @"SOFTWARE\AMD\CN", "RadeonSoftwareVersion");
+            if (!string.IsNullOrWhiteSpace(release))
+            {
+                return release;
+            }
+        }
+
+        if (vendor == "NVIDIA")
+        {
+            var parts = wmiVersion.Split('.');
+            if (parts.Length == 4 && parts[2].Length >= 1 && parts[3].Length >= 2)
+            {
+                var combined = parts[2] + parts[3];
+                if (combined.Length >= 5)
+                {
+                    return combined[^5..].Insert(3, ".");
+                }
+            }
+        }
+
+        return wmiVersion;
     }
 
     private static long ReadGpuMemoryFromRegistry()

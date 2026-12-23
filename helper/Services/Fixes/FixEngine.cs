@@ -16,7 +16,10 @@ public sealed class FixEngine
         FixKind.EnableHags or
         FixKind.AddDefenderExclusions or
         FixKind.CleanCaches or
-        FixKind.DisableEthernetPowerSaving;
+        FixKind.DisableEthernetPowerSaving or
+        FixKind.DisablePcieAspm or
+        FixKind.DisableNicInterruptModeration or
+        FixKind.DisableNicFlowControl;
 
     public FixResult Apply(FixKind kind, ScanReport report, IReadOnlyList<StartupApp>? selectedStartup = null, bool createRestorePoint = false)
     {
@@ -47,6 +50,10 @@ public sealed class FixEngine
             FixKind.DisableStartupApps => DisableStartup(selectedStartup ?? []),
             FixKind.SetMonitorMaxHz => SetMonitorMaxHz(report),
             FixKind.DisableEthernetPowerSaving => DisableEthernetPowerSaving(report),
+            FixKind.DisablePcieAspm => DisablePcieAspm(),
+            FixKind.DisableNicInterruptModeration => DisableNicProperty(report, "Interrupt Moderation", "disable-nic-im"),
+            FixKind.DisableNicFlowControl => DisableNicProperty(report, "Flow Control", "disable-nic-flow"),
+            FixKind.StopBackgroundHogs => StopBackgroundHogs(report),
             _ => new FixResult { Success = false, Message = "Unknown fix." }
         };
     }
@@ -207,6 +214,7 @@ public sealed class FixEngine
             Path.Combine(local, "NVIDIA", "GLCache"),
             Path.Combine(local, "AMD", "DxCache"),
             Path.Combine(local, "AMD", "DxcCache"),
+            Path.Combine(local, "D3DSCache"),
             Path.GetTempPath(),
             @"C:\Windows\Temp"
         };
@@ -223,7 +231,7 @@ public sealed class FixEngine
         }
 
         _ = report;
-        return Ok(backup, $"Cleaned shader caches and Temp folders. About {Core.Analysis.HardwareRules.FormatBytes(freed)} removed. Downloads and Documents were not touched.");
+        return Ok(backup, $"Cleaned NVIDIA DXCache, AMD DxCache, D3DSCache, and Temp folders. Reclaimed {Core.Analysis.HardwareRules.FormatBytes(freed)}. Downloads and Documents were not touched.");
     }
 
     private FixResult AddDefenderExclusions(ScanReport report)
@@ -342,6 +350,75 @@ public sealed class FixEngine
         return changed > 0
             ? Ok(backup, $"Set {changed} monitor(s) to the highest refresh rate at the current resolution.")
             : new FixResult { Success = false, Message = "Windows did not accept the refresh rate change.", BackupId = backup.Id };
+    }
+
+    private FixResult DisablePcieAspm()
+    {
+        var backup = NewBackup("disable-pcie-aspm", "Disable PCIe Link State Power Management", requiresAdmin: true);
+        backup.Notes.Add("Undo restores the previous power plan ASPM setting by turning it back to Moderate savings if it was on.");
+        _backups.Save(backup);
+        ProcessRunner.Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM 0");
+        ProcessRunner.Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM 0");
+        ProcessRunner.Run("powercfg", "/setactive SCHEME_CURRENT");
+        return Ok(backup, "PCIe Link State Power Management is off for the current power plan.");
+    }
+
+    private FixResult DisableNicProperty(ScanReport report, string displayName, string fixId)
+    {
+        var adapter = report.Tune.NicAdapterName;
+        if (string.IsNullOrWhiteSpace(adapter))
+        {
+            return new FixResult { Success = false, Message = "No active network adapter was found." };
+        }
+
+        var backup = NewBackup(fixId, $"Disable {displayName}", requiresAdmin: true);
+        backup.NicProperties.Add(new NicPropertyBackup
+        {
+            AdapterName = adapter,
+            DisplayName = displayName,
+            DisplayValue = "Enabled"
+        });
+        _backups.Save(backup);
+        ProcessRunner.Run("powershell", $"-NoProfile -Command \"Get-NetAdapterAdvancedProperty -Name '{EscapePs(adapter)}' | Where-Object {{ $_.DisplayName -match '{EscapePs(displayName)}' }} | ForEach-Object {{ Set-NetAdapterAdvancedProperty -Name $_.Name -DisplayName $_.DisplayName -DisplayValue 'Disabled' }}\"");
+        return Ok(backup, $"{displayName} is disabled on {adapter}.");
+    }
+
+    private FixResult StopBackgroundHogs(ScanReport report)
+    {
+        var names = report.Overlays.Where(o => o.SafeToClose).Select(o => o.ProcessName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 0)
+        {
+            return new FixResult { Success = false, Message = "No safe background hog process is running." };
+        }
+
+        var backup = NewBackup("stop-hogs", "Stop background overlay processes", requiresAdmin: false);
+        backup.Notes.Add("Stopped processes are not restarted by Undo. Startup entries are unchanged unless you also disable them.");
+        backup.Irreversible = true;
+        _backups.Save(backup);
+
+        var stopped = 0;
+        foreach (var process in System.Diagnostics.Process.GetProcesses())
+        {
+            try
+            {
+                if (names.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase) &&
+                    !RodTune.Core.Safety.AntiCheatGuard.IsProtected(process.ProcessName))
+                {
+                    process.Kill(true);
+                    stopped++;
+                }
+            }
+            catch
+            {
+                // Skip processes that cannot be closed.
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        return Ok(backup, $"Stopped {stopped} background process(es). Anti-cheat services were not touched.");
     }
 
     private FixResult DisableEthernetPowerSaving(ScanReport report)

@@ -6,8 +6,8 @@ public static class GameCatalog
     [
         ("marvel-rivals", "Marvel Rivals", ["marvel rivals", "marvelrivals"],
         [
-            "Use fullscreen and the monitor's highest refresh rate.",
-            "Cap FPS a few frames below refresh if 1% lows hitch.",
+            "Use exclusive fullscreen or a stable borderless mode, then the monitor's highest refresh rate.",
+            "Let shaders precompile on first launch, and cap FPS a few frames below refresh if 1% lows hitch.",
             "Keep the game on an SSD. Shader compile stutter is worse on HDDs."
         ]),
         ("valorant", "Valorant", ["valorant"],
@@ -19,7 +19,7 @@ public static class GameCatalog
         ("cs2", "CS2", ["counter-strike 2", "counter strike 2", "cs2"],
         [
             "Use fullscreen and the highest refresh rate.",
-            "NVIDIA Reflex On plus Boost helps latency on supported GPUs.",
+            "NVIDIA Reflex On plus Boost helps latency on supported GPUs. AMD Anti-Lag is the AMD equivalent.",
             "Keep the install on an SSD so map loads and 1% lows stay stable."
         ]),
         ("apex", "Apex Legends", ["apex legends", "apexlegends"],
@@ -44,14 +44,15 @@ public static class GameCatalog
         ]),
         ("cod", "Call of Duty / Warzone", ["call of duty", "warzone", "cod hq", "modern warfare"],
         [
-            "Use the in-game VRAM scale that stays under the card's memory.",
+            "Use DirectX 12, then let shader precompile finish before judging stutter.",
+            "Exclusive fullscreen is usually steadier than borderless if the game allows it.",
             "Keep the install on an SSD. Warzone streaming hitch is worse on HDDs.",
             "Use the highest refresh rate and a sensible FPS cap."
         ]),
         ("overwatch", "Overwatch 2", ["overwatch"],
         [
             "Use fullscreen and the highest refresh rate.",
-            "NVIDIA Reflex On is a good default on supported GPUs.",
+            "NVIDIA Reflex On is a good default on supported GPUs. AMD Anti-Lag is the AMD equivalent.",
             "Keep the install on an SSD."
         ]),
         ("deadlock", "Deadlock", ["deadlock"],

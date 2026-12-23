@@ -15,7 +15,7 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
     healthScore: report.healthScore,
     healthGrade: report.healthGrade,
     cpu: sanitizeText(`${hw.cpuName} (${hw.cpuCores}c/${hw.cpuThreads}t)`),
-    gpu: sanitizeText(`${hw.gpuName} (${Math.round(hw.gpuVramGb)} GB, driver ${hw.gpuDriverVersion})`),
+    gpu: sanitizeText(`${hw.gpuName} (${Math.round(hw.gpuVramGb)} GB, driver ${hw.gpuDriverDisplay || hw.gpuDriverVersion})`),
     ram: sanitizeText(`${hw.totalRamGb.toFixed(1)} GB ${hw.ramType} @ ${hw.ramConfiguredMhz} MHz${hw.xmpLikelyOff ? " (XMP/EXPO likely off)" : ""}`),
     powerPlan: sanitizeText(hw.powerPlanName),
     monitors: hw.monitors.map((monitor) => sanitizeText(`${monitor.name}${monitor.isPrimary ? " (primary)" : ""} ${monitor.currentHz} Hz, max ${monitor.maxHz} Hz`)),
@@ -23,7 +23,7 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
     appliedFixes: report.appliedFixes.map(sanitizeText),
     scannedAtUtc: report.scannedAtUtc,
     beforeAfter: beforeAfter.map(sanitizeText),
-    displayStability: sanitizeText(`TDR ${report.displayStability?.tdrCount ?? 0}, NVIDIA ${report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD ${report.displayStability?.amdDriverErrorCount ?? 0}, Kernel-Power ${report.displayStability?.kernelPowerCount ?? 0}, latest ${report.displayStability?.mostRecentUtc ?? "none"}`)
+    displayStability: sanitizeText(`TDR ${report.displayStability?.tdrCount ?? 0}, NVIDIA ${report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD ${report.displayStability?.amdDriverErrorCount ?? 0}, unexpected restarts ${report.displayStability?.kernelPowerCount ?? 0}, latest hang ${report.displayStability?.mostRecentHangUtc ?? "none"}`)
   };
 }
 

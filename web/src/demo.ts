@@ -20,6 +20,8 @@ export const demoReport: ScanReport = {
     gpuVramGb: 12,
     gpuVramMib: 12288,
     gpuDriverVersion: "32.0.15.6094",
+    gpuDriverDisplay: "560.94",
+    gpuVendor: "NVIDIA",
     gpuDriverDate: "2025-01-14",
     resizableBarStatus: "Unknown",
     monitors: [
@@ -146,6 +148,26 @@ export const demoReport: ScanReport = {
       id: "guide-ddu",
       title: "Display Freeze and DDU Guide",
       body: "If the screen freezes, press Win + Ctrl + Shift + B to reset the graphics driver without unplugging DisplayPort. For a clean driver install, boot Safe Mode, run Display Driver Uninstaller (DDU), then install a fresh driver."
+    },
+    {
+      id: "guide-vbs",
+      title: "VBS and Memory Integrity tradeoff",
+      body: "Memory Integrity can cost a few percent FPS on some CPUs. RodTune does not turn it off."
+    },
+    {
+      id: "guide-nvidia-panel",
+      title: "NVIDIA control panel guidance",
+      body: "Use Low Latency Mode or Reflex, Prefer Maximum Performance for the game profile, and enable G-SYNC if the monitor supports it."
+    },
+    {
+      id: "guide-frame-cap",
+      title: "Frame cap and VRR",
+      body: "With G-SYNC or FreeSync on, cap FPS a few frames below the monitor refresh rate."
+    },
+    {
+      id: "guide-cooling",
+      title: "CPU temperature and fan curve",
+      body: "If CPU temperature stays high at idle, clean dust and set a smoother fan curve. RodTune only reports Celsius."
     }
   ],
   startupApps: [
@@ -165,7 +187,8 @@ export const demoReport: ScanReport = {
   network: { adapterName: "Wi-Fi", adapterType: "Wi-Fi", linkSpeed: "400 Mbps", dnsServers: ["1.1.1.1"], dnsLabel: "Cloudflare", energyEfficientEthernetEnabled: false },
   pcie: { currentWidth: 16, maxWidth: 16, currentGeneration: 4, maxGeneration: 4, belowMaxLink: false },
   uptime: { hours: 80, needsRestart: true },
-  displayStability: { tdrCount: 2, nvidiaDriverErrorCount: 1, amdDriverErrorCount: 0, kernelPowerCount: 0, mostRecentUtc: "2026-12-20T18:00:00Z", readable: true },
+  displayStability: { tdrCount: 2, nvidiaDriverErrorCount: 1, amdDriverErrorCount: 0, kernelPowerCount: 1, mostRecentUtc: "2026-12-20T18:00:00Z", mostRecentHangUtc: "2026-12-20T18:00:00Z", mostRecentKernelPowerUtc: "2026-12-18T09:00:00Z", readable: true },
+  pcName: "DEMO-PC",
   biosVendor: "asus",
   healthScore: 44,
   healthGrade: "F",

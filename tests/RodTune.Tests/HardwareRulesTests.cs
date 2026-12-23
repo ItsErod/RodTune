@@ -66,6 +66,27 @@ public class HardwareRulesTests
     }
 
     [Fact]
+    public void MostlyFineRigDoesNotScoreNearZero()
+    {
+        var findings = new[]
+        {
+            new RodTune.Core.Models.Finding { Severity = RodTune.Core.Models.FindingSeverity.Warning, BiosOnly = true, ScoreWeight = 5 },
+            new RodTune.Core.Models.Finding { Severity = RodTune.Core.Models.FindingSeverity.Warning },
+            new RodTune.Core.Models.Finding { Severity = RodTune.Core.Models.FindingSeverity.Good }
+        };
+        var score = RodTune.Core.Analysis.HealthScorer.Score(findings);
+        Assert.True(score >= 80);
+        Assert.Equal(RodTune.Core.Analysis.HealthScorer.Grade(score), score >= 90 ? "A" : "B");
+    }
+
+    [Fact]
+    public void ScoreFloorKeepsANoisyScanAboveImplausibleLows()
+    {
+        var findings = Enumerable.Range(0, 20).Select(_ => new RodTune.Core.Models.Finding { Severity = RodTune.Core.Models.FindingSeverity.ActionNeeded });
+        Assert.Equal(RodTune.Core.Analysis.HealthScorer.Floor, RodTune.Core.Analysis.HealthScorer.Score(findings));
+    }
+
+    [Fact]
     public void OldDriversAreOlderThanEighteenMonths()
     {
         var now = new DateTime(2026, 12, 23, 0, 0, 0, DateTimeKind.Utc);

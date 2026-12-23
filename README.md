@@ -73,11 +73,17 @@ npm install
 npm run dev
 ```
 
-Helper on Windows:
+Helper on Windows, using the .NET 8 SDK:
 
 ```powershell
-dotnet publish helper/RodTune.Helper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+.\scripts\build-helper.ps1
 .\publish\RodTune-Helper.exe --local-url http://localhost:5173
+```
+
+To publish a release from a Windows PC after the helper and web UI are built:
+
+```powershell
+.\scripts\build-helper.ps1 -Upload -Tag v1.1.0
 ```
 
 Cloudflare Pages should build `web`, publish `web/dist`, and keep `functions/` at the repo root. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.

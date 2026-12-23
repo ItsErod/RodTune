@@ -1,4 +1,4 @@
-import type { ScanReport } from "./types";
+import type { HistoryScan, ScanReport } from "./types";
 
 export const demoReport: ScanReport = {
   scannedAtUtc: new Date().toISOString(),
@@ -194,3 +194,78 @@ export const demoReport: ScanReport = {
   healthGrade: "F",
   appliedFixes: []
 };
+
+export const demoHistory: HistoryScan[] = [
+  {
+    id: "demo-1",
+    scannedAt: "2026-12-10T18:04:00Z",
+    healthScore: 44,
+    healthGrade: "F",
+    kind: "scan",
+    payload: {
+      displayName: "Demo Friend",
+      kind: "scan",
+      healthScore: 44,
+      healthGrade: "F",
+      cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
+      gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
+      ram: "32.0 GB DDR5 @ 4800 MHz (XMP/EXPO likely off)",
+      powerPlan: "Balanced",
+      monitors: ["LG ULTRAGEAR+ (primary) 60 Hz, max 240 Hz"],
+      issues: ["RAM is running at a JEDEC speed", "Monitor is not using its full refresh rate"],
+      appliedFixes: [],
+      scannedAtUtc: "2026-12-10T18:04:00Z",
+      beforeAfter: [],
+      displayStability: "TDR 2, NVIDIA 1, AMD 0, unexpected restarts 1",
+      undoneFixes: []
+    }
+  },
+  {
+    id: "demo-2",
+    scannedAt: "2026-12-16T20:11:00Z",
+    healthScore: 68,
+    healthGrade: "D",
+    kind: "updated",
+    payload: {
+      displayName: "Demo Friend",
+      kind: "updated",
+      healthScore: 68,
+      healthGrade: "D",
+      cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
+      gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
+      ram: "32.0 GB DDR5 @ 4800 MHz (XMP/EXPO likely off)",
+      powerPlan: "High performance",
+      monitors: ["LG ULTRAGEAR+ (primary) 240 Hz, max 240 Hz"],
+      issues: ["RAM is running at a JEDEC speed"],
+      appliedFixes: ["Power plan set to High Performance.", "Set monitors to the highest refresh rate at the current resolution."],
+      scannedAtUtc: "2026-12-16T20:11:00Z",
+      beforeAfter: ["Health 44 to 68", "Primary monitor 60 Hz to 240 Hz"],
+      displayStability: "TDR 2, NVIDIA 1, AMD 0, unexpected restarts 1",
+      undoneFixes: []
+    }
+  },
+  {
+    id: "demo-3",
+    scannedAt: "2026-12-22T16:40:00Z",
+    healthScore: 81,
+    healthGrade: "B",
+    kind: "updated",
+    payload: {
+      displayName: "Demo Friend",
+      kind: "updated",
+      healthScore: 81,
+      healthGrade: "B",
+      cpu: "AMD Ryzen 7 7800X3D (8c/16t)",
+      gpu: "NVIDIA GeForce RTX 4070 (12 GB, driver 560.94)",
+      ram: "32.0 GB DDR5 @ 6000 MHz",
+      powerPlan: "High performance",
+      monitors: ["LG ULTRAGEAR+ (primary) 240 Hz, max 240 Hz"],
+      issues: ["None. This PC looks healthy for gaming."],
+      appliedFixes: ["Power plan set to High Performance.", "Xbox Game DVR background recording is off."],
+      scannedAtUtc: "2026-12-22T16:40:00Z",
+      beforeAfter: ["Health 68 to 81", "RAM 4800 MHz to 6000 MHz"],
+      displayStability: "TDR 1, NVIDIA 0, AMD 0, unexpected restarts 0",
+      undoneFixes: ["Restored mouse acceleration."]
+    }
+  }
+];

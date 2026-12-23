@@ -3,10 +3,12 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RodTune.Core.Identity;
 using RodTune.Core.Models;
 using RodTune.Core.Security;
 using RodTune.Services.Backup;
 using RodTune.Services.Fixes;
+using RodTune.Services.Identity;
 using RodTune.Services.Scanning;
 
 namespace RodTune.Helper;
@@ -19,6 +21,7 @@ internal sealed class LocalHttpServer : IDisposable
     private readonly HardwareScanner _scanner = new();
     private readonly FixEngine _fixes = new();
     private readonly BackupStore _backups = new();
+    private readonly HistoryStore _history = new();
     private readonly JsonSerializerOptions _json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -110,7 +113,7 @@ internal sealed class LocalHttpServer : IDisposable
                         return;
                     }
 
-                    await WriteJson(stream, 200, new { token = _session.Token, port = Port }, origin, request);
+                    await WriteJson(stream, 200, new { token = _session.Token, port = Port, historyKey = _history.GetOrCreateKey() }, origin, request);
                     return;
                 }
 
@@ -125,6 +128,27 @@ internal sealed class LocalHttpServer : IDisposable
                     var report = _scanner.Scan();
                     report.AppliedFixes = [.. _session.AppliedFixes];
                     await WriteJson(stream, 200, report, origin, request);
+                    return;
+                }
+
+                if (path == "/api/identity" && request.Method == "GET")
+                {
+                    var detected = await NameDetector.DetectAsync(request.Query("discordClientId"));
+                    await WriteJson(stream, 200, new
+                    {
+                        historyKey = _history.GetOrCreateKey(),
+                        detectedName = detected.Name,
+                        nameSource = detected.Source,
+                        savedName = _history.LoadSavedName()
+                    }, origin, request);
+                    return;
+                }
+
+                if (path == "/api/identity" && request.Method == "POST")
+                {
+                    var body = JsonSerializer.Deserialize<IdentityRequest>(request.Body, _json) ?? new IdentityRequest();
+                    _history.SaveName(body.DisplayName);
+                    await WriteJson(stream, 200, new { ok = true, savedName = _history.LoadSavedName() }, origin, request);
                     return;
                 }
 
@@ -522,6 +546,11 @@ internal sealed class HttpRequest
 internal sealed class PairRequest
 {
     public string? Code { get; set; }
+}
+
+internal sealed class IdentityRequest
+{
+    public string? DisplayName { get; set; }
 }
 
 internal sealed class FixRequest

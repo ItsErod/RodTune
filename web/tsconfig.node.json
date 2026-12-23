@@ -19,5 +19,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["vite.config.ts", "reportDevPlugin.ts", "../functions/reportShared.ts"]
+  "include": ["vite.config.ts", "reportDevPlugin.ts", "../functions/reportShared.ts", "../functions/historyShared.ts"]
 }

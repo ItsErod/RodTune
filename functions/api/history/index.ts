@@ -1,0 +1,15 @@
+import { handleHistoryRequest, storeFromEnv, type HistoryEnv } from "../../historyShared";
+import { corsHeaders, withCors } from "../cors";
+
+export async function onRequestOptions(context: { request: Request }): Promise<Response> {
+  return new Response(null, { status: 204, headers: corsHeaders(context.request.headers.get("Origin")) });
+}
+
+export async function onRequest(context: { request: Request; env: HistoryEnv }): Promise<Response> {
+  const origin = context.request.headers.get("Origin");
+  if (context.request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders(origin) });
+  }
+  const response = await handleHistoryRequest(context.request, storeFromEnv(context.env));
+  return withCors(response, origin);
+}

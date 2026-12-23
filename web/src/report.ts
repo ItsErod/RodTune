@@ -23,7 +23,8 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
     appliedFixes: report.appliedFixes.map(sanitizeText),
     scannedAtUtc: report.scannedAtUtc,
     beforeAfter: beforeAfter.map(sanitizeText),
-    displayStability: sanitizeText(`TDR ${report.displayStability?.tdrCount ?? 0}, NVIDIA ${report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD ${report.displayStability?.amdDriverErrorCount ?? 0}, unexpected restarts ${report.displayStability?.kernelPowerCount ?? 0}, latest hang ${report.displayStability?.mostRecentHangUtc ?? "none"}`)
+    displayStability: sanitizeText(`TDR ${report.displayStability?.tdrCount ?? 0}, NVIDIA ${report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD ${report.displayStability?.amdDriverErrorCount ?? 0}, unexpected restarts ${report.displayStability?.kernelPowerCount ?? 0}, latest hang ${report.displayStability?.mostRecentHangUtc ?? "none"}`),
+    undoneFixes: []
   };
 }
 

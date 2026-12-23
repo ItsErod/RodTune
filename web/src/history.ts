@@ -104,13 +104,13 @@ export function diffScans(left: HistoryScan, right: HistoryScan): string[] {
   if (left.payload.ram !== right.payload.ram) lines.push(`RAM: ${left.payload.ram} to ${right.payload.ram}`);
   if (left.payload.powerPlan !== right.payload.powerPlan) lines.push(`Power plan: ${left.payload.powerPlan} to ${right.payload.powerPlan}`);
 
-  const leftIssues = new Set(left.payload.issues);
-  const rightIssues = new Set(right.payload.issues);
-  for (const issue of right.payload.issues) {
-    if (!leftIssues.has(issue)) lines.push(`New issue: ${issue}`);
+  const leftIssues = realIssues(left.payload.issues);
+  const rightIssues = realIssues(right.payload.issues);
+  for (const issue of rightIssues) {
+    if (!leftIssues.includes(issue)) lines.push(`New issue: ${issue}`);
   }
-  for (const issue of left.payload.issues) {
-    if (!rightIssues.has(issue)) lines.push(`Cleared issue: ${issue}`);
+  for (const issue of leftIssues) {
+    if (!rightIssues.includes(issue)) lines.push(`Cleared issue: ${issue}`);
   }
   for (const fix of right.payload.appliedFixes) {
     if (!left.payload.appliedFixes.includes(fix)) lines.push(`Applied: ${fix}`);
@@ -119,4 +119,8 @@ export function diffScans(left: HistoryScan, right: HistoryScan): string[] {
     if (!(left.payload.undoneFixes ?? []).includes(fix)) lines.push(`Undone: ${fix}`);
   }
   return lines.length ? lines : ["These two scans look the same on the saved summary."];
+}
+
+function realIssues(issues: string[]): string[] {
+  return issues.filter((issue) => !/^none\b/i.test(issue.trim()));
 }

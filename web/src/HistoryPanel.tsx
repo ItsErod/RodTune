@@ -8,7 +8,7 @@ export function HistoryPanel({
   demoMode
 }: {
   scans: HistoryScan[];
-  onDelete: () => void;
+  onDelete?: () => void;
   demoMode: boolean;
 }) {
   const ordered = useMemo(() => scans.slice().sort((a, b) => a.scannedAt.localeCompare(b.scannedAt)), [scans]);
@@ -30,9 +30,16 @@ export function HistoryPanel({
               RodTune saves a sanitized copy of each scan so you can come back later with no account. History is saved even when auto-send to Erod is off. Done and Clean Up keeps the per-PC history key and Undo backups.
             </p>
           </div>
-          <button className="rounded-lg border border-rose-500/60 px-4 py-2 text-sm text-rose-200" onClick={onDelete}>
-            Delete my history
-          </button>
+          {onDelete && (
+            <button
+              className="rounded-lg border border-rose-500/60 px-4 py-2 text-sm text-rose-200"
+              onClick={() => {
+                if (window.confirm("Delete every saved scan for this PC? This cannot be undone.")) onDelete();
+              }}
+            >
+              Delete my history
+            </button>
+          )}
         </div>
         {demoMode && <p className="mt-3 text-sm text-amber-300">Demo Mode is showing sample history, not a real PC.</p>}
       </div>
@@ -90,23 +97,33 @@ export function ScoreChart({ scans }: { scans: HistoryScan[] }) {
   }
 
   const width = 560;
-  const height = 160;
-  const pad = 18;
+  const height = 188;
+  const padX = 28;
+  const padTop = 22;
+  const padBottom = 36;
   const points = scans.map((scan, index) => {
-    const x = scans.length === 1 ? width / 2 : pad + (index * (width - pad * 2)) / (scans.length - 1);
-    const y = height - pad - (scan.healthScore / 100) * (height - pad * 2);
-    return `${x},${y}`;
+    const x = scans.length === 1 ? width / 2 : padX + (index * (width - padX * 2)) / (scans.length - 1);
+    const y = padTop + ((100 - scan.healthScore) / 100) * (height - padTop - padBottom);
+    return { x, y, scan };
   });
 
   return (
     <svg className="mt-3 w-full" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Health score trend">
-      <polyline fill="none" stroke="#f4f4f5" strokeWidth="3" points={points.join(" ")} />
-      {scans.map((scan, index) => {
-        const [x, y] = points[index].split(",");
-        return <circle key={scan.id} cx={x} cy={y} r="4" fill="#f4f4f5" />;
-      })}
+      <polyline fill="none" stroke="#f4f4f5" strokeWidth="3" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
+      {points.map(({ x, y, scan }) => (
+        <g key={scan.id}>
+          <circle cx={x} cy={y} r="4" fill="#f4f4f5" />
+          <text x={x} y={y - 8} textAnchor="middle" fill="#f4f4f5" fontSize="11">{scan.healthScore}</text>
+          <text x={x} y={height - 12} textAnchor="middle" fill="#a1a1aa" fontSize="10">{shortDate(scan.scannedAt)}</text>
+        </g>
+      ))}
     </svg>
   );
+}
+
+function shortDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
 
 function formatWhen(value: string) {

@@ -39,7 +39,8 @@ export default function AdminApp() {
       setUnlocked(false);
       setDevices([]);
       setSelected(null);
-      setStatus(error instanceof Error ? error.message : "Admin request failed.");
+      setDraft("");
+      setStatus(error instanceof Error && error.message === "Admin token required." ? "That admin token was not accepted." : (error instanceof Error ? error.message : "Admin request failed."));
     }
   }
 
@@ -60,19 +61,22 @@ export default function AdminApp() {
         <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune admin</p>
         <h1 className="mt-2 text-3xl font-semibold">Private scan history</h1>
         <p className="mt-3 text-sm text-zinc-400">This page lists every PC that saved a scan. There is no public directory and no account system.</p>
-        <label className="mt-6 block text-sm text-zinc-300">
-          Admin token
-          <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" type="password" value={draft} onChange={(event) => setDraft(event.target.value)} />
-        </label>
-        <button
-          className="mt-4 rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950"
-          onClick={() => {
+        <form
+          className="mt-6"
+          onSubmit={(event) => {
+            event.preventDefault();
             if (!config) return;
             void unlock(draft.trim(), config.adminEndpoint || "/api/admin");
           }}
         >
-          Open admin
-        </button>
+          <label className="block text-sm text-zinc-300">
+            Admin token
+            <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" type="password" value={draft} onChange={(event) => setDraft(event.target.value)} />
+          </label>
+          <button className="mt-4 rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" type="submit">
+            Open admin
+          </button>
+        </form>
         <p className="mt-4 text-sm text-zinc-500">{status}</p>
       </div>
     );
@@ -120,7 +124,7 @@ export default function AdminApp() {
             <p className="mt-1 text-sm text-zinc-400">{selected.scanCount} scans · last seen {new Date(selected.lastSeen).toLocaleString()}</p>
             <ScoreChart scans={scans.slice().sort((a, b) => a.scannedAt.localeCompare(b.scannedAt))} />
           </div>
-          <HistoryPanel scans={scans} demoMode={false} onDelete={() => setStatus("Friends delete their own history from the dashboard.")} />
+          <HistoryPanel scans={scans} demoMode={false} />
         </div>
       )}
 

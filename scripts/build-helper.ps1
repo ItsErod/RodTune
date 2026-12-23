@@ -53,7 +53,7 @@ Invoke-Native dotnet publish helper/RodTune.Helper.csproj `
     -p:EnableCompressionInSingleFile=true `
     -p:PublishReadyToRun=true `
     -p:DebugType=none `
-    -o publish
+    --output publish
 
 $exe = Join-Path $root "publish\RodTune-Helper.exe"
 if (-not (Test-Path $exe)) {

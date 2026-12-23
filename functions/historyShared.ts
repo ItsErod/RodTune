@@ -237,7 +237,8 @@ export function createD1Store(db: D1DatabaseLike): HistoryStore {
     async deleteHistory(historyKey) {
       await db.prepare("DELETE FROM scans WHERE history_key = ?").bind(historyKey).run();
       await db.prepare("DELETE FROM devices WHERE history_key = ?").bind(historyKey).run();
-      await db.prepare("DELETE FROM rate_limits WHERE bucket LIKE ?").bind(`%:${historyKey}`).run();
+      // Exact bucket matches instead of LIKE: remote D1 rejects these LIKE patterns ("LIKE or GLOB pattern too complex").
+      await db.prepare("DELETE FROM rate_limits WHERE bucket IN (?, ?)").bind(`read:${historyKey}`, `write:${historyKey}`).run();
     },
     async listDevices() {
       const rows = await db.prepare(

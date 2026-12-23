@@ -73,7 +73,7 @@ npm install
 npm run dev
 ```
 
-Helper on Windows, using the .NET 8 SDK:
+Helper on Windows, using .NET SDK 8 or newer. The helper still targets `net8.0` and publishes a self-contained win-x64 `RodTune-Helper.exe`. `global.json` asks for SDK 8.0.100 and rolls forward to the latest installed major SDK.
 
 ```powershell
 .\scripts\build-helper.ps1

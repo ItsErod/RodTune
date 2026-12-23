@@ -9,8 +9,9 @@ Set-Location $root
 
 $sdk = dotnet --version
 Write-Host "Using .NET SDK $sdk"
-if (-not $sdk.StartsWith("8.")) {
-    throw "RodTune helper builds need the .NET 8 SDK. Install .NET 8 SDK and retry."
+$sdkMajor = 0
+if (-not [int]::TryParse(($sdk -split '\.')[0], [ref]$sdkMajor) -or $sdkMajor -lt 8) {
+    throw "RodTune helper builds need .NET SDK 8 or newer. The helper still targets net8.0."
 }
 
 dotnet restore RodTune.sln

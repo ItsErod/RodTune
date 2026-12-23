@@ -97,7 +97,13 @@ public static class StartupPolicy
             return name.Trim();
         }
 
-        return TidyPackageName(name);
+        var tidy = TidyPackageName(name);
+        if (tidy.StartsWith("electron.app.", StringComparison.OrdinalIgnoreCase))
+        {
+            tidy = tidy["electron.app.".Length..];
+        }
+
+        return tidy.Equals("SecurityHealth", StringComparison.OrdinalIgnoreCase) ? "Windows Security" : tidy;
     }
 
     private static readonly Dictionary<string, string> KnownPackages = new(StringComparer.OrdinalIgnoreCase)
@@ -116,7 +122,8 @@ public static class StartupPolicy
         ["Microsoft.SkypeApp"] = "Skype",
         ["Microsoft.Todos"] = "Microsoft To Do",
         ["Microsoft.PowerToys"] = "PowerToys",
-        ["NVIDIACorp.NVIDIAControlPanel"] = "NVIDIA Control Panel"
+        ["NVIDIACorp.NVIDIAControlPanel"] = "NVIDIA Control Panel",
+        ["electron.app.Grok Bot"] = "Grok Bot"
     };
 
     /// <summary>Turns package ids like Claude_pzs8sxrjxfjjc or Mozilla-Firefox-308046B0AF4A39CB into plain names.</summary>

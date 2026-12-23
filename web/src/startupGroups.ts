@@ -37,7 +37,10 @@ export function friendlyStartupName(raw: string): string {
     const last = family.includes(".") ? family.slice(family.lastIndexOf(".") + 1) : family;
     return last.replace(/([a-z])([A-Z])/g, "$1 $2");
   }
-  return name.replace(/\.(lnk|url)$/i, "");
+  name = name.replace(/\.(lnk|url)$/i, "");
+  if (name.toLowerCase() === "securityhealth") return "Windows Security";
+  if (name.toLowerCase().startsWith("electron.app.")) return name.slice("electron.app.".length);
+  return name;
 }
 
 export function isHiddenStartupEntry(app: StartupApp): boolean {

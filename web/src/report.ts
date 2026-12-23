@@ -1,3 +1,4 @@
+import { ramSpeedText } from "./ramSpeed";
 import { sanitizeText } from "./privacy";
 import type { ReportPayload, ScanReport } from "./types";
 
@@ -16,7 +17,7 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
     healthGrade: report.healthGrade,
     cpu: sanitizeText(`${hw.cpuName} (${hw.cpuCores}c/${hw.cpuThreads}t)`),
     gpu: sanitizeText(`${hw.gpuName} (${Math.round(hw.gpuVramGb)} GB, driver ${hw.gpuDriverDisplay || hw.gpuDriverVersion})`),
-    ram: sanitizeText(`${hw.totalRamGb.toFixed(1)} GB ${hw.ramType} @ ${hw.ramConfiguredMhz} MHz${hw.xmpLikelyOff ? " (XMP/EXPO likely off)" : ""}`),
+    ram: sanitizeText(`${hw.totalRamGb.toFixed(1)} GB ${hw.ramType} @ ${ramSpeedText(hw)}${hw.xmpLikelyOff ? " (XMP/EXPO likely off)" : ""}`),
     powerPlan: sanitizeText(hw.powerPlanName),
     monitors: hw.monitors.map((monitor) => sanitizeText(`${monitor.name}${monitor.isPrimary ? " (primary)" : ""} ${monitor.currentHz} Hz, max ${monitor.maxHz} Hz`)),
     issues: issues.length ? issues : ["None. This PC looks healthy for gaming."],

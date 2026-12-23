@@ -15,7 +15,7 @@ public static class DiscordFormatter
         sb.AppendLine($"Health: {report.HealthScore}/100 ({report.HealthGrade})");
         sb.AppendLine($"CPU: {hw.CpuName} ({hw.CpuCores}c/{hw.CpuThreads}t)");
         sb.AppendLine($"GPU: {hw.GpuName} ({hw.GpuVramGb:0.#} GB, driver {hw.GpuDriverVersion})");
-        sb.AppendLine($"RAM: {hw.TotalRamGb:0.#} GB {hw.RamType} @ {hw.RamConfiguredMhz} MHz{(hw.XmpLikelyOff ? " (XMP/EXPO likely off)" : "")}");
+        sb.AppendLine($"RAM: {hw.TotalRamGb:0.#} GB {hw.RamType} @ {(string.IsNullOrWhiteSpace(hw.RamSpeedDisplay) || hw.RamSpeedDisplay == "unknown speed" ? RodTune.Core.Analysis.MemorySpeed.Format(hw.RamConfiguredMhz) : hw.RamSpeedDisplay)}{(hw.XmpLikelyOff ? " (XMP/EXPO likely off)" : "")}");
         sb.AppendLine($"Power plan: {hw.PowerPlanName}");
 
         if (hw.Monitors.Count == 0)

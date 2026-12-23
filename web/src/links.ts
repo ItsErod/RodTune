@@ -1,4 +1,5 @@
 export function linksForFinding(id: string): { href: string; label: string }[] {
+  if (id === "windows-search" || id === "windows-search-ok") return [{ href: "#guide-windows-search", label: "Open guide" }];
   if (id === "startup" || id === "startup-ok") return [{ href: "#startup-apps", label: "Choose apps" }];
   if (id === "overlays" || id === "stop-hogs") return [{ href: "#overlays", label: "See details" }, { href: "#guide-overlay", label: "Open guide" }, { href: "#guide-discord", label: "Open Discord guide" }];
   if (id === "display-stability" || id === "display-stability-na" || id === "kernel-power" || id === "display-stability-ok") {

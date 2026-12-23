@@ -26,7 +26,9 @@ public enum FixKind
     DisableNicFlowControl,
     StopBackgroundHogs,
     RaiseTdrDelay,
-    DisableFastStartup
+    DisableFastStartup,
+    RepairWindowsSearch,
+    RebuildSearchIndex
 }
 
 public sealed class ScanReport
@@ -74,6 +76,21 @@ public sealed class HardwareSnapshot
     public int RamConfiguredMhz { get; set; }
     public string RamType { get; set; } = "Unknown";
     public bool XmpLikelyOff { get; set; }
+
+    /// <summary>Configured data rate in MT/s (same value as RamConfiguredMhz, which holds MT/s despite its name).</summary>
+    public int RamConfiguredMts { get; set; }
+
+    /// <summary>Real memory clock in MHz, half of the MT/s data rate.</summary>
+    public int RamClockMhz { get; set; }
+
+    /// <summary>Rated kit data rate in MT/s. 0 means unknown.</summary>
+    public int RamRatedMts { get; set; }
+
+    /// <summary>On, Off, or Unknown.</summary>
+    public string XmpState { get; set; } = "Unknown";
+
+    /// <summary>Display text such as "3200 MT/s (1600 MHz clock)".</summary>
+    public string RamSpeedDisplay { get; set; } = "unknown speed";
     public string GpuName { get; set; } = "Unknown GPU";
     public double GpuVramGb { get; set; }
     public int GpuVramMib { get; set; }
@@ -291,6 +308,16 @@ public sealed class BackupRecord
     public List<DisplayModeBackup> DisplayModes { get; set; } = [];
     public List<NicPropertyBackup> NicProperties { get; set; } = [];
     public List<string> Notes { get; set; } = [];
+    public ServiceBackup? Service { get; set; }
+}
+
+public sealed class ServiceBackup
+{
+    public string Name { get; set; } = "";
+    /// <summary>Registry Start value: 2 auto, 3 manual, 4 disabled.</summary>
+    public int? Start { get; set; }
+    public int? DelayedAutostart { get; set; }
+    public bool WasRunning { get; set; }
 }
 
 public sealed class DisplayModeBackup

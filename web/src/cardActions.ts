@@ -12,7 +12,7 @@ export type CardAction =
   | { kind: "bios"; topic: string; label: string };
 
 export function actionsForFinding(finding: Finding, report: ScanReport): CardAction[] {
-  if (severityRank(finding.severity) === 0 && finding.id !== "caches-ok") return [];
+  if (severityRank(finding.severity) === 0 && finding.id !== "caches-ok" && finding.id !== "windows-search-ok") return [];
 
   const actions: CardAction[] = [];
   const fix = fixName(finding.fix);
@@ -62,6 +62,11 @@ export function actionsForFinding(finding: Finding, report: ScanReport): CardAct
   if (finding.id === "pcie" || finding.id.startsWith("cable-")) actions.push({ kind: "guide", href: "#guide-rebar", label: "Show me how" });
   if ((finding.id === "gpu-ok" || finding.id === "gpu-driver") && report.hardware.gpuVendor) {
     actions.push({ kind: "guide", href: report.hardware.gpuVendor === "AMD" ? "#guide-amd-panel" : "#guide-nvidia-panel", label: "Open guide" });
+  }
+  if (finding.id === "windows-search" || finding.id === "windows-search-ok") {
+    actions.push({ kind: "fix", fix: "RepairWindowsSearch", label: finding.id === "windows-search-ok" ? "Search not working? Repair it" : "Repair Windows Search", confirm: "Repair Windows Search? This restarts search and Explorer, needs administrator rights, and can be undone." });
+    actions.push({ kind: "fix", fix: "RebuildSearchIndex", label: "Rebuild search index", confirm: "Rebuild the Windows search index? This needs administrator rights and can take a while." });
+    actions.push({ kind: "guide", href: "#guide-windows-search", label: "Show me how" });
   }
   if (finding.id === "caches-ok") actions.push({ kind: "fix", fix: "CleanCaches", label: "Clear shader cache" });
 

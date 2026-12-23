@@ -57,23 +57,52 @@ public static class ReportAnalyzer
     private static void AnalyzeRam(ScanReport report)
     {
         var hw = report.Hardware;
-        hw.XmpLikelyOff = HardwareRules.IsXmpLikelyOff(hw.RamType, hw.RamConfiguredMhz);
+        // The scanner sets XmpState from configured MT/s versus the rated MT/s. Keep that result.
+        if (hw.RamConfiguredMts <= 0)
+        {
+            hw.RamConfiguredMts = hw.RamConfiguredMhz;
+        }
+
+        // Reports that did not come from the v1.3.2 scanner have no XmpState. Work it out from the configured MT/s.
+        if (string.IsNullOrWhiteSpace(hw.XmpState) || hw.XmpState == "Unknown")
+        {
+            hw.XmpState = MemorySpeed.EvaluateXmp(hw.RamType, hw.RamConfiguredMts, hw.RamRatedMts).ToString();
+        }
+
+        hw.XmpLikelyOff = hw.XmpState == "Off";
+        if (hw.RamConfiguredMts <= 0)
+        {
+            hw.RamConfiguredMts = hw.RamConfiguredMhz;
+        }
+
+        if (hw.RamConfiguredMts > 0 && (string.IsNullOrWhiteSpace(hw.RamSpeedDisplay) || hw.RamSpeedDisplay == "unknown speed"))
+        {
+            hw.RamSpeedDisplay = MemorySpeed.Format(hw.RamConfiguredMts);
+            hw.RamClockMhz = MemorySpeed.ClockMhz(hw.RamConfiguredMts);
+        }
+
         if (hw.XmpLikelyOff)
         {
             report.Findings.Add(new Finding
             {
                 Id = "xmp",
                 Title = "RAM is running at a JEDEC speed",
-                Detail = $"{hw.RamType} is configured at {hw.RamConfiguredMhz} MHz. That usually means XMP or EXPO is off in BIOS, which costs FPS and 1% lows on Ryzen and Intel systems.",
+                Detail = $"{hw.RamType} is running at {MemorySpeed.Format(hw.RamConfiguredMts)}{(hw.RamRatedMts > 0 ? $", below the kit rating of {hw.RamRatedMts} MT/s" : "")}. That usually means XMP or EXPO is off in BIOS, which costs FPS and 1% lows on Ryzen and Intel systems.",
                 Severity = FindingSeverity.Warning,
                 Category = "RAM",
                 ScoreWeight = 5,
                 BiosOnly = true
             });
         }
-        else if (hw.RamConfiguredMhz > 0)
+        else if (hw.RamConfiguredMts > 0)
         {
-            report.Findings.Add(Good("ram-ok", "RAM speed", $"{hw.TotalRamGb:0.#} GB {hw.RamType} at {hw.RamConfiguredMhz} MHz across {hw.RamStickCount} stick(s).", "RAM"));
+            var xmpNote = hw.XmpState switch
+            {
+                "On" => " XMP or EXPO is on.",
+                "Unknown" => " RodTune could not tell whether XMP or EXPO is on.",
+                _ => ""
+            };
+            report.Findings.Add(Good("ram-ok", "RAM speed", $"{hw.TotalRamGb:0.#} GB {hw.RamType} at {MemorySpeed.Format(hw.RamConfiguredMts)} across {hw.RamStickCount} stick(s).{xmpNote}", "RAM"));
         }
 
         if (hw.TotalRamGb > 0 && hw.TotalRamGb < 16)
@@ -678,6 +707,12 @@ public static class ReportAnalyzer
         if (hw.XmpLikelyOff)
         {
             report.Guides.Add(BiosGuide("guide-xmp", "Enable XMP or EXPO in BIOS", "xmp", report.BiosVendor));
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-windows-search",
+            Title = "Windows Search opens blank or does nothing",
+            Body = "Repair Windows Search on the Windows Search card does these steps for you: it closes the search window process (SearchHost.exe on Windows 11, SearchApp.exe on Windows 10) so it relaunches, sets the Windows Search service to Automatic (Delayed Start) and starts it, re-registers the search package (MicrosoftWindows.Client.CBS on Windows 11, Microsoft.Windows.Search on Windows 10), turns off Bing web results on Windows 10 only, and restarts Explorer. Registry and service changes are backed up, so Undo restores them. If search is still blank, restart the PC. Rebuild search index is a separate optional step for missing results."
+        });
         }
 
         if (hw.ResizableBarDisabled || string.Equals(hw.ResizableBarStatus, "Unknown", StringComparison.OrdinalIgnoreCase))

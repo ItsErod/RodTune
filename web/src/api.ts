@@ -215,7 +215,7 @@ export async function loadConfig(): Promise<SiteConfig> {
         discordClientId: loaded.discordClientId,
         historyEndpoint: loaded.historyEndpoint || "/api/history",
         adminEndpoint: loaded.adminEndpoint || "/api/admin",
-        latestHelperVersion: loaded.latestHelperVersion || "1.3.1"
+        latestHelperVersion: loaded.latestHelperVersion || "1.3.2"
       };
     }
   } catch {
@@ -228,7 +228,7 @@ export async function loadConfig(): Promise<SiteConfig> {
     discordClientId: "1585326949662859286",
     historyEndpoint: "/api/history",
     adminEndpoint: "/api/admin",
-    latestHelperVersion: "1.3.1"
+    latestHelperVersion: "1.3.2"
   };
 }
 

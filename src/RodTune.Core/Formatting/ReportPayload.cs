@@ -34,7 +34,7 @@ public static class ReportPayloadFactory
             HealthGrade = report.HealthGrade,
             Cpu = PrivacySanitizer.Sanitize($"{hw.CpuName} ({hw.CpuCores}c/{hw.CpuThreads}t)"),
             Gpu = PrivacySanitizer.Sanitize($"{hw.GpuName} ({hw.GpuVramGb:0} GB, driver {(string.IsNullOrWhiteSpace(hw.GpuDriverDisplay) ? hw.GpuDriverVersion : hw.GpuDriverDisplay)})"),
-            Ram = PrivacySanitizer.Sanitize($"{hw.TotalRamGb:0.#} GB {hw.RamType} @ {hw.RamConfiguredMhz} MHz{(hw.XmpLikelyOff ? " (XMP/EXPO likely off)" : "")}"),
+            Ram = PrivacySanitizer.Sanitize($"{hw.TotalRamGb:0.#} GB {hw.RamType} @ {(string.IsNullOrWhiteSpace(hw.RamSpeedDisplay) || hw.RamSpeedDisplay == "unknown speed" ? MemorySpeed.Format(hw.RamConfiguredMhz) : hw.RamSpeedDisplay)}{(hw.XmpLikelyOff ? " (XMP/EXPO likely off)" : "")}"),
             PowerPlan = PrivacySanitizer.Sanitize(hw.PowerPlanName),
             Monitors = hw.Monitors.Select(m => PrivacySanitizer.Sanitize($"{m.Name} {m.CurrentHz} Hz, max {m.MaxHz} Hz")).ToList(),
             Issues = report.Findings

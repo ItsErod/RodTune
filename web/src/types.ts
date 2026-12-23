@@ -92,6 +92,11 @@ export interface ScanReport {
     ramStickCount: number;
     ramLayout: string;
     ramConfiguredMhz: number;
+    ramConfiguredMts?: number;
+    ramClockMhz?: number;
+    ramRatedMts?: number;
+    xmpState?: string;
+    ramSpeedDisplay?: string;
     ramType: string;
     xmpLikelyOff: boolean;
     gpuName: string;

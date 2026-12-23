@@ -26,6 +26,7 @@ public sealed class HardwareScanner
         ScanStartup(report);
         ScanGameLibraries(report);
         ExtraScanner.Scan(report);
+        RodTune.Services.Search.WindowsSearchScanner.AddFinding(report);
         ReportAnalyzer.Apply(report);
         var history = new RodTune.Core.Identity.HistoryStore();
         report.StartupKeepIds = RodTune.Core.Safety.StartupManager.DefaultKeepIds(
@@ -95,34 +96,39 @@ public sealed class HardwareScanner
             break;
         }
 
-        var sticks = Wmi.Query("SELECT Capacity, Speed, ConfiguredClockSpeed, DeviceLocator, SMBIOSMemoryType FROM Win32_PhysicalMemory");
+        var sticks = Wmi.Query("SELECT Capacity, Speed, ConfiguredClockSpeed, DeviceLocator, SMBIOSMemoryType, PartNumber FROM Win32_PhysicalMemory");
         var layout = new List<string>();
-        var speeds = new List<int>();
-        var types = new List<int>();
+        var readings = new List<RamStickInfo>();
         foreach (var stick in sticks)
         {
             var capacity = Wmi.Long(stick, "Capacity");
-            var configured = Wmi.Int(stick, "ConfiguredClockSpeed");
-            if (configured <= 0)
+            // ConfiguredClockSpeed is the running data rate in MT/s. Do not fall back to Speed,
+            // which is the module rating, because that would hide XMP or EXPO being off.
+            readings.Add(new RamStickInfo
             {
-                configured = Wmi.Int(stick, "Speed");
-            }
-
-            speeds.Add(configured);
-            types.Add(Wmi.Int(stick, "SMBIOSMemoryType"));
+                ConfiguredMts = Wmi.Int(stick, "ConfiguredClockSpeed"),
+                RatedMts = Wmi.Int(stick, "Speed"),
+                SmbiosMemoryType = Wmi.Int(stick, "SMBIOSMemoryType"),
+                PartNumber = Wmi.String(stick, "PartNumber") ?? ""
+            });
             var locator = Wmi.String(stick, "DeviceLocator") ?? "DIMM";
             layout.Add($"{locator} {capacity / (1024d * 1024d * 1024d):0.#} GB");
         }
 
+        var summary = MemorySpeed.Summarize(readings);
         report.Hardware.TotalRamGb = total > 0
             ? total / (1024d * 1024d * 1024d)
             : sticks.Sum(s => Wmi.Long(s, "Capacity")) / (1024d * 1024d * 1024d);
         report.Hardware.RamStickCount = sticks.Count;
         report.Hardware.RamLayout = layout.Count == 0 ? "Unknown" : string.Join(", ", layout);
-        report.Hardware.RamConfiguredMhz = speeds.Count == 0 ? 0 : speeds.Min();
-        var typeCode = types.FirstOrDefault(t => t > 0);
-        report.Hardware.RamType = HardwareRules.ClassifyRamType(typeCode, report.Hardware.RamConfiguredMhz);
-        report.Hardware.XmpLikelyOff = HardwareRules.IsXmpLikelyOff(report.Hardware.RamType, report.Hardware.RamConfiguredMhz);
+        report.Hardware.RamConfiguredMhz = summary.ConfiguredMts;
+        report.Hardware.RamConfiguredMts = summary.ConfiguredMts;
+        report.Hardware.RamClockMhz = MemorySpeed.ClockMhz(summary.ConfiguredMts);
+        report.Hardware.RamRatedMts = summary.RatedMts;
+        report.Hardware.RamType = summary.RamType;
+        report.Hardware.XmpState = summary.Xmp.ToString();
+        report.Hardware.XmpLikelyOff = summary.Xmp == XmpState.Off;
+        report.Hardware.RamSpeedDisplay = summary.Display;
     }
 
     private static void ScanGpu(ScanReport report)

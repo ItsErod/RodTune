@@ -48,6 +48,8 @@ import {
   savePendingHistory
 } from "./history";
 import { HistoryPanel } from "./HistoryPanel";
+import { ramSpeedText } from "./ramSpeed";
+import { CountUp, ScanProgressBar, type ScanProgressState } from "./ScanMotion";
 import { actionsForFinding, type CardAction } from "./cardActions";
 import { jumpTo, linksForFinding } from "./links";
 import { OverlayPanel, StartupPanel } from "./StartupPanel";
@@ -99,6 +101,8 @@ export default function App() {
   const [report, setReport] = useState<ScanReport | null>(null);
   const [status, setStatus] = useState("Download the helper, or open this page from RodTune-Helper.exe to pair automatically.");
   const [busy, setBusy] = useState(false);
+  const [scanProgress, setScanProgress] = useState<ScanProgressState>(null);
+  const [fixStates, setFixStates] = useState<Record<string, "working" | "done">>({});
   const [previewOpen, setPreviewOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
   const [biosTopic, setBiosTopic] = useState<string | null>(null);
@@ -296,7 +300,14 @@ export default function App() {
 
   async function runScan(active = target, send = autoSend, name = displayName, key = historyKey) {
     if (demoMode || !active) {
+      setBusy(true);
+      setScanProgress("running");
+      await new Promise((resolve) => setTimeout(resolve, 4200));
       const next = structuredClone(demoReport);
+      setScanProgress("finishing");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      setScanProgress(null);
+      setBusy(false);
       setReport(next);
       applyBaseline(next);
       setHistoryScans(structuredClone(demoHistory));
@@ -305,9 +316,12 @@ export default function App() {
     }
 
     setBusy(true);
+    setScanProgress("running");
     setStatus("Scanning hardware, Windows gaming settings, and caches...");
     try {
       const next = await scanPc(active);
+      setScanProgress("finishing");
+      await new Promise((resolve) => setTimeout(resolve, 700));
       setReport(next);
       setKeepStartup(next.startupKeepIds?.length ? next.startupKeepIds : next.startupApps.filter((app) => app.keepByDefault || app.locked).map((app) => app.id));
       setCloseOverlays([]);
@@ -328,6 +342,7 @@ export default function App() {
       }
     } finally {
       setBusy(false);
+      setScanProgress(null);
     }
   }
 
@@ -444,21 +459,42 @@ export default function App() {
   async function onFix(fix: string) {
     if (!report) return;
     setBusy(true);
+    setFixStates((prev) => ({ ...prev, [fix]: "working" }));
+    let ok = false;
     try {
       if (demoMode) {
         const next = applyDemoFix(report, fix, []);
-        setReport(next);
-        applyBaseline(next);
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        window.setTimeout(() => {
+          setReport(next);
+          applyBaseline(next);
+        }, 1200);
         setStatus("Demo fix applied. Use Send Report if you want to share the new result.");
+        ok = true;
       } else if (target) {
         const result = await applyFix(target, fix, [], restorePoint);
         setStatus(result.message);
+        ok = result.success !== false;
+        // Keep the button on screen long enough to show the check before the rescan replaces the card.
+        if (ok) await new Promise((resolve) => setTimeout(resolve, 1100));
         await runScan(target, false);
       }
     } catch (error) {
       helperActionFailed(error, "Fix failed.");
     } finally {
       setBusy(false);
+      setFixStates((prev) => {
+        const next = { ...prev };
+        if (ok) next[fix] = "done"; else delete next[fix];
+        return next;
+      });
+      if (ok) {
+        window.setTimeout(() => setFixStates((prev) => {
+          const next = { ...prev };
+          if (next[fix] === "done") delete next[fix];
+          return next;
+        }), 1800);
+      }
     }
   }
 
@@ -829,7 +865,7 @@ export default function App() {
               <div className="grid gap-3 text-sm text-zinc-300 md:grid-cols-2">
                 <p>CPU: {report.hardware.cpuName}</p>
                 <p title={report.hardware.gpuVramMib ? `${report.hardware.gpuVramMib} MiB` : undefined}>GPU: {report.hardware.gpuName}, {Math.round(report.hardware.gpuVramGb)} GB, driver {report.hardware.gpuDriverDisplay || report.hardware.gpuDriverVersion}</p>
-                <p>RAM: {report.hardware.totalRamGb.toFixed(0)} GB {report.hardware.ramType} @ {report.hardware.ramConfiguredMhz} MHz</p>
+                <p>RAM: {report.hardware.totalRamGb.toFixed(0)} GB {report.hardware.ramType} @ {ramSpeedText(report.hardware)}</p>
                 <p>Power: {report.hardware.powerPlanName}</p>
                 <p>ReBAR: {report.hardware.resizableBarStatus}</p>
                 <p>PCIe: {report.pcie?.currentWidth ? `x${report.pcie.currentWidth} Gen ${report.pcie.currentGeneration}` : "Unknown"}</p>
@@ -875,6 +911,7 @@ export default function App() {
               <input type="checkbox" checked={restorePoint} onChange={(event) => setRestorePoint(event.target.checked)} />
               Create a Windows System Restore point before elevated fixes
             </label>
+            <ScanProgressBar state={scanProgress} />
             <AnimatePresence>
               {previewOpen && payload && (
                 <motion.pre initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-4 overflow-auto rounded-lg bg-zinc-950 p-4 text-xs text-zinc-300">
@@ -886,7 +923,7 @@ export default function App() {
 
           <section className="space-y-3">
             {report.findings.slice().sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).map((finding, index) => (
-              <motion.div key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: index * 0.03 }}>
+              <motion.div key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: Math.min(index, 14) * 0.06 }}>
                 <Card>
                   <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                     <div>
@@ -906,8 +943,10 @@ export default function App() {
                         <button key={link.href + link.label} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm" onClick={() => jumpTo(link.href, () => setTipsOpen(true))}>{link.label}</button>
                       ))}
                       {actionsForFinding(finding, report).map((action) => (
-                        <button key={JSON.stringify(action)} className="rounded-lg bg-zinc-100 px-3 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void runCardAction(action)}>
-                          {action.label}
+                        <button key={JSON.stringify(action)} className={"fix-btn rounded-lg bg-zinc-100 px-3 py-2 text-sm font-semibold text-zinc-950" + (action.kind === "fix" && fixStates[action.fix] ? " fix-btn-" + fixStates[action.fix] : "")} disabled={busy} onClick={() => void runCardAction(action)}>
+                          <span className="fix-btn-label">{action.label}</span>
+                          {action.kind === "fix" && fixStates[action.fix] === "working" && <span className="fix-btn-state"><span className="fix-spinner" /></span>}
+                          {action.kind === "fix" && fixStates[action.fix] === "done" && <span className="fix-btn-state fix-check" aria-label="Done">&#10003;</span>}
                         </button>
                       ))}
                     </div>
@@ -1039,7 +1078,7 @@ function formatStamp(value?: string | null) {
 }
 
 function Card({ children }: { children: ReactNode }) {
-  return <section className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">{children}</section>;
+  return <section className="rt-card rounded-xl border border-zinc-800 bg-zinc-950 p-5">{children}</section>;
 }
 
 function ScoreRing({ score, grade }: { score: number; grade: string }) {
@@ -1051,7 +1090,7 @@ function ScoreRing({ score, grade }: { score: number; grade: string }) {
       <svg width="120" height="120" viewBox="0 0 120 120">
         <circle cx="60" cy="60" r={radius} fill="none" stroke="#27272a" strokeWidth="8" />
         <motion.circle cx="60" cy="60" r={radius} fill="none" stroke="#f4f4f5" strokeWidth="8" strokeLinecap="round" strokeDasharray={circ} initial={{ strokeDashoffset: circ }} animate={{ strokeDashoffset: offset }} transition={spring} transform="rotate(-90 60 60)" />
-        <text x="60" y="66" textAnchor="middle" fill="#f4f4f5" fontSize="22" fontWeight="600">{score}</text>
+        <text x="60" y="66" textAnchor="middle" fill="#f4f4f5" fontSize="22" fontWeight="600"><CountUp value={score} /></text>
       </svg>
       <p className="mt-1 text-sm text-zinc-400">Grade {grade}</p>
     </div>

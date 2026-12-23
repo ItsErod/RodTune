@@ -127,18 +127,35 @@ export type ReportEnv = {
   CHAT_WEBHOOK_SECRET?: string;
 };
 
-async function postWebhook(url: string, payload: Required<ReportPayload>, secret?: string): Promise<boolean> {
+export async function signRodTuneBody(secret: string, rawBody: string, unixSeconds = Math.floor(Date.now() / 1000)): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(`${unixSeconds}.${rawBody}`));
+  const hex = Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `t=${unixSeconds},v1=${hex}`;
+}
+
+async function postWebhook(
+  url: string,
+  payload: Required<ReportPayload>,
+  secret?: string,
+  signing: "bearer" | "hmac" = "bearer"
+): Promise<boolean> {
   const discord = isDiscordWebhook(url);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const rawBody = JSON.stringify(discord ? discordBody(payload) : { source: "RodTune", report: payload });
   if (!discord && secret) {
-    headers.Authorization = `Bearer ${secret}`;
+    if (signing === "hmac") {
+      headers["X-RodTune-Signature"] = await signRodTuneBody(secret, rawBody);
+    } else {
+      headers.Authorization = `Bearer ${secret}`;
+    }
   }
 
-  const body = discord ? discordBody(payload) : { source: "RodTune", report: payload };
   const response = await fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify(body)
+    body: rawBody
   });
   return response.ok;
 }
@@ -157,7 +174,7 @@ export async function deliverReport(
     jobs.push(postWebhook(env.DISCORD_WEBHOOK_URL, payload));
   }
   if (env.CHAT_WEBHOOK_URL) {
-    jobs.push(postWebhook(env.CHAT_WEBHOOK_URL, payload, env.CHAT_WEBHOOK_SECRET));
+    jobs.push(postWebhook(env.CHAT_WEBHOOK_URL, payload, env.CHAT_WEBHOOK_SECRET, "hmac"));
   }
   if (jobs.length === 0 && env.REPORT_WEBHOOK_URL) {
     jobs.push(postWebhook(env.REPORT_WEBHOOK_URL, payload, env.REPORT_WEBHOOK_SECRET));

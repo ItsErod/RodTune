@@ -48,7 +48,10 @@ After a scan, the site can send a sanitized report to Erod. Friends can enter a 
 `POST /api/report` validates size and schema, sanitizes again, and forwards the report:
 
 - Discord webhook URLs receive a rich embed
-- Any other webhook receives clean JSON, with `Authorization: Bearer <REPORT_WEBHOOK_SECRET>` when that secret is set
+- `CHAT_WEBHOOK_URL` receives clean JSON, signed with `X-RodTune-Signature: t=<unix_seconds>,v1=<hex HMAC-SHA256(CHAT_WEBHOOK_SECRET, "<t>.<raw body>")>` when `CHAT_WEBHOOK_SECRET` is set
+- Any other webhook (`REPORT_WEBHOOK_URL`) receives clean JSON, with `Authorization: Bearer <REPORT_WEBHOOK_SECRET>` when that secret is set
+
+When both `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL` are set, every report is sent to both.
 
 If `REPORT_WEBHOOK_URL` is missing, the function returns a friendly fallback and the site offers **Copy Report**.
 

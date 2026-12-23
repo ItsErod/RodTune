@@ -61,6 +61,8 @@ if (-not (Test-Path $exe)) {
 }
 
 $hash = Get-FileHash -Algorithm SHA256 $exe
+$shaFile = Join-Path $root "publish\RodTune-Helper.exe.sha256"
+[System.IO.File]::WriteAllText($shaFile, $hash.Hash.ToUpperInvariant())
 Write-Host "Output: $exe"
 Write-Host "SHA256: $($hash.Hash)"
 
@@ -79,7 +81,7 @@ if ($Upload) {
         Compress-Archive -Path (Join-Path $root "web\dist\*") -DestinationPath $webZip -Force
     }
 
-    $assets = @($exe)
+    $assets = @($exe, $shaFile)
     if (Test-Path $webZip) { $assets += $webZip }
 
     if (Test-GhRelease -ReleaseTag $Tag) {

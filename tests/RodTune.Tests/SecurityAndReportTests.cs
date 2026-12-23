@@ -34,7 +34,12 @@ public class SecurityAndReportTests
     public void BiosVendorDetectsAsusAndOem()
     {
         Assert.Equal("asus", BiosCatalog.DetectVendor("ASUSTeK COMPUTER INC.", "ROG STRIX B650"));
-        Assert.Equal("oem", BiosCatalog.DetectVendor("LENOVO", "Legion"));
+        Assert.Equal("lenovo", BiosCatalog.DetectVendor("LENOVO", "Legion"));
+        Assert.Equal("dell", BiosCatalog.DetectVendor("Dell Inc.", "Alienware"));
+        Assert.Equal("hp", BiosCatalog.DetectVendor("HP", "OMEN"));
+        Assert.Equal("acer", BiosCatalog.DetectVendor("Acer", "Predator"));
+        Assert.Equal("asus", BiosCatalog.DetectVendor("ASUSTeK COMPUTER INC.", "TUF GAMING"));
+        Assert.Contains("Del", BiosCatalog.BiosKey("msi"));
         Assert.Contains(BiosCatalog.GuidesFor("xmp"), g => g.Id == "msi");
     }
 
@@ -48,7 +53,7 @@ public class SecurityAndReportTests
         Assert.Contains(GameCatalog.TipsFor("fortnite"), tip => tip.Contains("Realtek Gaming 2.5GbE"));
         Assert.True(OverlayCatalog.TryMatch("wallpaper64", out var overlay, out _, out var safe));
         Assert.Equal("Wallpaper Engine", overlay);
-        Assert.True(safe);
+        Assert.False(safe);
         Assert.False(OverlayCatalog.TryMatch("vgc", out _, out _, out _));
     }
 

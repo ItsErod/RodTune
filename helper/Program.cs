@@ -50,6 +50,9 @@ internal static class Program
             return 1;
         }
 
+        RodTune.Services.Update.HelperUpdater.DeleteOldExe();
+        _ = RodTune.Services.Update.HelperUpdater.CheckAsync(true, () => server.Idle.IsBusy, server.Port, session.Token, options.LocalUrl);
+
         if (!options.NoBrowser)
         {
             OpenDashboard(options.LocalUrl, server.Port, session.Token);
@@ -61,9 +64,11 @@ internal static class Program
             return 0;
         }
 
+        HelperRunOnce.Register();
         using var tray = new TrayContext(session, server, options);
         server.CleanupRequested += () => tray.RequestCleanup();
         Application.Run(tray);
+        HelperRunOnce.Clear();
         server.Dispose();
         return 0;
     }
@@ -126,6 +131,43 @@ internal static class Program
                     result = engine.UndoLatest();
                 }
 
+                WriteCliResult(result);
+                return result.Success ? 0 : 1;
+            }
+
+            if (args[0] == "--startup-apply" && args.Length > 1)
+            {
+                var keep = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var result = RodTune.Core.Safety.StartupManager.Apply(new RodTune.Services.Startup.WindowsStartupBackend(), keep, RodTune.Services.Fixes.Elevation.IsAdministrator());
+                WriteCliResult(new FixResult { Success = result.Success, Message = result.Message });
+                return result.Success ? 0 : 1;
+            }
+
+            if (args[0] == "--startup-toggle" && args.Length > 2)
+            {
+                var enabled = args[2].Equals("on", StringComparison.OrdinalIgnoreCase);
+                var result = RodTune.Core.Safety.StartupManager.SetEnabled(new RodTune.Services.Startup.WindowsStartupBackend(), args[1], enabled, RodTune.Services.Fixes.Elevation.IsAdministrator());
+                WriteCliResult(new FixResult { Success = result.Success, Message = result.Message });
+                return result.Success ? 0 : 1;
+            }
+
+            if (args[0] == "--startup-undo")
+            {
+                var snapshot = new RodTune.Core.Safety.StartupKeepStore().LoadSnapshot();
+                if (snapshot is null)
+                {
+                    WriteCliResult(new FixResult { Success = false, Message = "No startup snapshot is saved." });
+                    return 1;
+                }
+
+                new RodTune.Services.Startup.WindowsStartupBackend().Restore(snapshot);
+                WriteCliResult(new FixResult { Success = true, Message = "Restored the startup snapshot from before the last Apply." });
+                return 0;
+            }
+
+            if (args[0] == "--repair-windows")
+            {
+                var result = RodTune.Services.Fixes.SystemActions.RepairWindowsFiles();
                 WriteCliResult(result);
                 return result.Success ? 0 : 1;
             }

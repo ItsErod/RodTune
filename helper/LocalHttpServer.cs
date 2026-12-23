@@ -5,11 +5,13 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RodTune.Core.Identity;
 using RodTune.Core.Models;
+using RodTune.Core.Safety;
 using RodTune.Core.Security;
 using RodTune.Services.Backup;
 using RodTune.Services.Fixes;
 using RodTune.Services.Identity;
 using RodTune.Services.Scanning;
+using RodTune.Services.Startup;
 
 namespace RodTune.Helper;
 
@@ -22,6 +24,9 @@ internal sealed class LocalHttpServer : IDisposable
     private readonly FixEngine _fixes = new();
     private readonly BackupStore _backups = new();
     private readonly HistoryStore _history = new();
+    private readonly StartupKeepStore _startupKeep = new();
+    private readonly WindowsStartupBackend _startup = new();
+    public IdleWatch Idle { get; } = new();
     private readonly JsonSerializerOptions _json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -84,6 +89,7 @@ internal sealed class LocalHttpServer : IDisposable
                     return;
                 }
 
+                Idle.Touch(DateTime.UtcNow);
                 var origin = request.Header("Origin");
                 if (request.Method == "OPTIONS")
                 {
@@ -100,7 +106,17 @@ internal sealed class LocalHttpServer : IDisposable
                 var path = request.Path;
                 if (path == "/api/ping" && request.Method == "GET")
                 {
-                    await WriteJson(stream, 200, new { ok = true, port = Port, name = "RodTune Helper" }, origin, request);
+                    var update = RodTune.Services.Update.HelperUpdater.LastStatus;
+                    await WriteJson(stream, 200, new
+                    {
+                        ok = true,
+                        port = Port,
+                        name = "RodTune Helper",
+                        version = update.CurrentVersion,
+                        latestVersion = update.LatestVersion,
+                        updateState = update.State,
+                        updateMessage = update.Message
+                    }, origin, request);
                     return;
                 }
 
@@ -125,9 +141,25 @@ internal sealed class LocalHttpServer : IDisposable
 
                 if (path == "/api/scan" && request.Method is "GET" or "POST")
                 {
-                    var report = _scanner.Scan();
-                    report.AppliedFixes = [.. _session.AppliedFixes];
-                    await WriteJson(stream, 200, report, origin, request);
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var report = _scanner.Scan();
+                        report.AppliedFixes = [.. _session.AppliedFixes];
+                        await WriteJson(stream, 200, report, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
+                    return;
+                }
+
+                if (path == "/api/update" && request.Method == "POST")
+                {
+                    var update = await RodTune.Services.Update.HelperUpdater.CheckAsync(true, () => Idle.IsBusy, Port, _session.Token, null);
+                    await WriteJson(stream, 200, update, origin, request);
                     return;
                 }
 
@@ -139,7 +171,8 @@ internal sealed class LocalHttpServer : IDisposable
                         historyKey = _history.GetOrCreateKey(),
                         detectedName = detected.Name,
                         nameSource = detected.Source,
-                        savedName = _history.LoadSavedName()
+                        savedName = _history.LoadSavedName(),
+                        discordUserId = NameDetector.LastDiscordUserId
                     }, origin, request);
                     return;
                 }
@@ -149,6 +182,156 @@ internal sealed class LocalHttpServer : IDisposable
                     var body = JsonSerializer.Deserialize<IdentityRequest>(request.Body, _json) ?? new IdentityRequest();
                     _history.SaveName(body.DisplayName);
                     await WriteJson(stream, 200, new { ok = true, savedName = _history.LoadSavedName() }, origin, request);
+                    return;
+                }
+
+                if (path == "/api/reboot-firmware" && request.Method == "POST")
+                {
+                    var result = SystemActions.RestartIntoBios();
+                    await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    return;
+                }
+
+                if (path == "/api/open" && request.Method == "POST")
+                {
+                    var body = JsonSerializer.Deserialize<OpenRequest>(request.Body, _json) ?? new OpenRequest();
+                    var result = SystemActions.OpenTarget(body.Target ?? "");
+                    await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    return;
+                }
+
+                if (path == "/api/crash-dumps" && request.Method == "GET")
+                {
+                    await WriteJson(stream, 200, SystemActions.ListCrashDumps(), origin, request);
+                    return;
+                }
+
+                if (path == "/api/memory-diagnostic" && request.Method == "POST")
+                {
+                    await WriteJson(stream, 200, SystemActions.ScheduleMemoryDiagnostic(), origin, request);
+                    return;
+                }
+
+                if (path == "/api/repair-windows" && request.Method == "POST")
+                {
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var result = SystemActions.RepairWindowsFiles();
+                        await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
+                    return;
+                }
+
+                if (path == "/api/driver-check" && request.Method == "GET")
+                {
+                    await WriteJson(stream, 200, SystemActions.CheckDriver(_scanner.Scan()), origin, request);
+                    return;
+                }
+
+                if (path == "/api/overlays/close" && request.Method == "POST")
+                {
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var body = JsonSerializer.Deserialize<OverlayCloseRequest>(request.Body, _json) ?? new OverlayCloseRequest();
+                        var result = _fixes.CloseSelectedOverlays(body.ProcessNames ?? []);
+                        if (result.Success)
+                        {
+                            _session.AppliedFixes.Add(result.Message);
+                        }
+
+                        await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
+                    return;
+                }
+
+                if (path == "/api/startup/keep" && request.Method == "POST")
+                {
+                    var body = JsonSerializer.Deserialize<StartupKeepRequest>(request.Body, _json) ?? new StartupKeepRequest();
+                    _startupKeep.SaveKeepIds(_history.GetOrCreateKey(), body.KeepIds ?? []);
+                    await WriteJson(stream, 200, new { ok = true }, origin, request);
+                    return;
+                }
+
+                if (path == "/api/startup/apply" && request.Method == "POST")
+                {
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var body = JsonSerializer.Deserialize<StartupKeepRequest>(request.Body, _json) ?? new StartupKeepRequest();
+                        var keepIds = body.KeepIds ?? [];
+                        _startupKeep.SaveKeepIds(_history.GetOrCreateKey(), keepIds);
+                        var result = ApplyStartup(keepIds);
+                        if (result.Success)
+                        {
+                            _session.AppliedFixes.Add(result.Message);
+                        }
+
+                        await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
+                    return;
+                }
+
+                if (path == "/api/startup/toggle" && request.Method == "POST")
+                {
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var body = JsonSerializer.Deserialize<StartupToggleRequest>(request.Body, _json) ?? new StartupToggleRequest();
+                        var result = ToggleStartup(body.Id ?? "", body.Enabled);
+                        await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
+                    return;
+                }
+
+                if (path == "/api/startup/undo" && request.Method == "POST")
+                {
+                    Idle.BeginWork(DateTime.UtcNow);
+                    try
+                    {
+                        var snapshot = _startupKeep.LoadSnapshot();
+                        if (snapshot is null)
+                        {
+                            await WriteJson(stream, 400, new { success = false, message = "No startup snapshot is saved." }, origin, request);
+                            return;
+                        }
+
+                        if (snapshot.Entries.Any(entry => entry.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase) || entry.Kind == "Task") && !Elevation.IsAdministrator())
+                        {
+                            var code = Elevation.RunElevated("--startup-undo");
+                            await WriteJson(stream, 200, ReadElevatedResult(code), origin, request);
+                            return;
+                        }
+
+                        _startup.Restore(snapshot);
+                        await WriteJson(stream, 200, new { success = true, message = "Restored the startup snapshot from before the last Apply." }, origin, request);
+                    }
+                    finally
+                    {
+                        Idle.EndWork(DateTime.UtcNow);
+                    }
+
                     return;
                 }
 
@@ -228,6 +411,9 @@ internal sealed class LocalHttpServer : IDisposable
             return new FixResult { Success = false, Message = "Unknown fix." };
         }
 
+        Idle.BeginWork(DateTime.UtcNow);
+        try
+        {
         var report = _scanner.Scan();
         List<StartupApp>? startup = null;
         if (kind == FixKind.DisableStartupApps)
@@ -262,13 +448,44 @@ internal sealed class LocalHttpServer : IDisposable
         }
 
         return _fixes.Apply(kind, report, startup, body.CreateRestorePoint);
+        }
+        finally
+        {
+            Idle.EndWork(DateTime.UtcNow);
+        }
+    }
+
+    private StartupApplyResult ApplyStartup(IReadOnlyCollection<string> keepIds)
+    {
+        var preview = StartupManager.Apply(new PreviewStartupBackend(_startup), keepIds, Elevation.IsAdministrator());
+        if (!preview.Success && preview.NeedsAdmin.Count > 0 && !Elevation.IsAdministrator())
+        {
+            var code = Elevation.RunElevated("--startup-apply \"" + string.Join(",", keepIds) + "\"");
+            var elevated = ReadElevatedResult(code);
+            return new StartupApplyResult { Success = elevated.Success, Message = elevated.Message };
+        }
+
+        return StartupManager.Apply(_startup, keepIds, Elevation.IsAdministrator());
+    }
+
+    private StartupApplyResult ToggleStartup(string id, bool enabled)
+    {
+        var result = StartupManager.SetEnabled(_startup, id, enabled, Elevation.IsAdministrator());
+        if (!result.Success && result.NeedsAdmin.Count > 0 && !Elevation.IsAdministrator())
+        {
+            var code = Elevation.RunElevated($"--startup-toggle \"{id}\" {(enabled ? "on" : "off")}");
+            var elevated = ReadElevatedResult(code);
+            return new StartupApplyResult { Success = elevated.Success, Message = elevated.Message };
+        }
+
+        return result;
     }
 
     private List<FixResult> ApplyAll(bool createRestorePoint)
     {
         var report = _scanner.Scan();
         var kinds = report.Findings
-            .Where(f => f.Fix is not FixKind.None and not FixKind.DisableStartupApps)
+            .Where(f => f.Fix is not FixKind.None and not FixKind.DisableStartupApps and not FixKind.StopBackgroundHogs)
             .Select(f => f.Fix)
             .Distinct()
             .ToList();
@@ -568,4 +785,36 @@ internal sealed class UndoRequest
 internal sealed class CleanupRequest
 {
     public bool DeleteBackups { get; set; }
+}
+
+internal sealed class StartupKeepRequest
+{
+    public List<string>? KeepIds { get; set; }
+}
+
+internal sealed class StartupToggleRequest
+{
+    public string? Id { get; set; }
+    public bool Enabled { get; set; }
+}
+
+internal sealed class OverlayCloseRequest
+{
+    public List<string>? ProcessNames { get; set; }
+}
+
+internal sealed class OpenRequest
+{
+    public string? Target { get; set; }
+}
+
+internal sealed class PreviewStartupBackend : IStartupBackend
+{
+    private readonly IStartupBackend _inner;
+    public PreviewStartupBackend(IStartupBackend inner) => _inner = inner;
+    public IReadOnlyList<StartupApp> List() => _inner.List();
+    public StartupSnapshot Capture() => _inner.Capture();
+    public void SetEnabled(StartupApp entry, bool enabled) { }
+    public void SaveSnapshot(StartupSnapshot snapshot) { }
+    public void Restore(StartupSnapshot snapshot) { }
 }

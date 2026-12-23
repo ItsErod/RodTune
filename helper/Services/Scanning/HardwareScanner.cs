@@ -27,6 +27,10 @@ public sealed class HardwareScanner
         ScanGameLibraries(report);
         ExtraScanner.Scan(report);
         ReportAnalyzer.Apply(report);
+        var history = new RodTune.Core.Identity.HistoryStore();
+        report.StartupKeepIds = RodTune.Core.Safety.StartupManager.DefaultKeepIds(
+            report.StartupApps,
+            new RodTune.Core.Safety.StartupKeepStore().LoadKeepIds(history.GetOrCreateKey()));
         return report;
     }
 
@@ -403,46 +407,7 @@ public sealed class HardwareScanner
 
     private static void ScanStartup(ScanReport report)
     {
-        AddRunKey(report, RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run");
-        AddRunKey(report, RegistryHive.LocalMachine, "HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run");
-
-        var startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
-        if (Directory.Exists(startupFolder))
-        {
-            foreach (var file in Directory.EnumerateFiles(startupFolder))
-            {
-                var name = Path.GetFileNameWithoutExtension(file);
-                report.StartupApps.Add(new StartupApp
-                {
-                    Id = "folder:" + name,
-                    DisplayName = name,
-                    Command = file,
-                    Location = "Startup folder",
-                    Hive = "Folder",
-                    RegistryPath = startupFolder,
-                    ValueName = Path.GetFileName(file),
-                    IsProtected = AntiCheatGuard.IsProtected(name + " " + file)
-                });
-            }
-        }
-    }
-
-    private static void AddRunKey(ScanReport report, RegistryHive hive, string hiveName, string path)
-    {
-        foreach (var (name, value) in RegistryReader.GetValues(hive, path))
-        {
-            report.StartupApps.Add(new StartupApp
-            {
-                Id = $"{hiveName}:{name}",
-                DisplayName = name,
-                Command = value,
-                Location = $"{hiveName} Run",
-                Hive = hiveName,
-                RegistryPath = path,
-                ValueName = name,
-                IsProtected = AntiCheatGuard.IsProtected(name + " " + value)
-            });
-        }
+        report.StartupApps = [.. new RodTune.Services.Startup.WindowsStartupBackend().List()];
     }
 
     private static void ScanGameLibraries(ScanReport report)

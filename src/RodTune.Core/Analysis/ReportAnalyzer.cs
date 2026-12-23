@@ -187,22 +187,18 @@ public static class ReportAnalyzer
                 Category = "Storage"
             });
         }
-        else if (caches.TotalBytes > 256L * 1024 * 1024)
+        else
         {
             report.Findings.Add(new Finding
             {
-                Id = "caches-cleanable",
-                Title = "Shader caches and Temp folders can be cleaned",
-                Detail = $"RodTune found {HardwareRules.FormatBytes(caches.TotalBytes)} in DXCache and Temp folders. Cleaning them is optional and never touches Downloads or Documents.",
-                Severity = FindingSeverity.Info,
-                Fix = FixKind.CleanCaches,
+                Id = "caches-ok",
+                Title = "Shader caches and Temp folders are a normal size",
+                Detail = $"NVIDIA DXCache {HardwareRules.FormatBytes(caches.NvidiaDxCacheBytes)}, AMD DxCache {HardwareRules.FormatBytes(caches.AmdDxCacheBytes)}, user Temp {HardwareRules.FormatBytes(caches.UserTempBytes)}, Windows Temp {HardwareRules.FormatBytes(caches.WindowsTempBytes)}. Combined size is {HardwareRules.FormatBytes(caches.TotalBytes)}. Clearing these is optional and never touches Downloads or Documents.",
+                Severity = FindingSeverity.Good,
+                Fix = caches.TotalBytes > 0 ? FixKind.CleanCaches : FixKind.None,
                 RequiresAdmin = caches.WindowsTempBytes > 0,
                 Category = "Storage"
             });
-        }
-        else
-        {
-            report.Findings.Add(Good("caches-ok", "Shader caches and Temp", $"Combined size is {HardwareRules.FormatBytes(caches.TotalBytes)}.", "Storage"));
         }
     }
 
@@ -300,21 +296,10 @@ public static class ReportAnalyzer
     {
         foreach (var app in report.StartupApps)
         {
-            app.IsProtected = AntiCheatGuard.IsProtected($"{app.DisplayName} {app.Command} {app.ValueName}");
-            if (app.IsProtected)
-            {
-                app.IsOffender = false;
-                continue;
-            }
-
-            if (StartupCatalog.TryMatchOffender(app.DisplayName, app.Command, out var label))
-            {
-                app.IsOffender = true;
-                app.DisplayName = label;
-            }
+            StartupManager.Classify(app);
         }
 
-        var offenders = report.StartupApps.Where(a => a.IsOffender && !a.IsProtected).ToList();
+        var offenders = report.StartupApps.Where(a => a.Enabled && a.IsOffender && !a.Locked).ToList();
         if (offenders.Count > 0)
         {
             var names = string.Join(", ", offenders.Select(o => o.DisplayName).Distinct());
@@ -322,7 +307,7 @@ public static class ReportAnalyzer
             {
                 Id = "startup",
                 Title = "Background launchers are set to start with Windows",
-                Detail = $"{offenders.Count} common startup app(s) found: {names}. These sit in RAM and can steal CPU time from games. Pick which ones to disable. Anti-cheat services such as Vanguard are never touched.",
+                Detail = $"{offenders.Count} common startup app(s) found: {names}. Choose which apps to keep. Apply disables the rest without deleting the entries. Anti-cheat, drivers, and Windows Security stay locked.",
                 Severity = FindingSeverity.Warning,
                 Fix = FixKind.DisableStartupApps,
                 Category = "Windows"
@@ -330,7 +315,7 @@ public static class ReportAnalyzer
         }
         else
         {
-            report.Findings.Add(Good("startup-ok", "Startup apps", "No common gaming startup offenders were found.", "Windows"));
+            report.Findings.Add(Good("startup-ok", "Startup apps", "No common gaming startup launchers are enabled.", "Windows"));
         }
     }
 
@@ -563,14 +548,14 @@ public static class ReportAnalyzer
             return;
         }
 
-        var hangRecent = string.IsNullOrWhiteSpace(stability.MostRecentHangUtc) ? "none" : stability.MostRecentHangUtc;
+        var hangRecent = FormatStamp(stability.MostRecentHangUtc);
         if (stability.DriverHangCount > 0)
         {
             report.Findings.Add(new Finding
             {
                 Id = "display-stability",
                 Title = "Display driver hangs showed up in the last 14 days",
-                Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Most recent hang: {hangRecent}.",
+                Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Most recent hang: {hangRecent}. Likely causes: GPU overclock or undervolt too aggressive, outdated or corrupted driver, MPO or mixed refresh on multiple monitors, Discord or Chrome hardware acceleration on a second monitor, or a PSU or cable problem.",
                 Severity = FindingSeverity.Warning,
                 Category = "Display"
             });
@@ -582,12 +567,12 @@ public static class ReportAnalyzer
 
         if (stability.KernelPowerCount > 0)
         {
-            var powerRecent = string.IsNullOrWhiteSpace(stability.MostRecentKernelPowerUtc) ? "none" : stability.MostRecentKernelPowerUtc;
+            var powerRecent = FormatStamp(stability.MostRecentKernelPowerUtc);
             report.Findings.Add(new Finding
             {
                 Id = "kernel-power",
                 Title = "Windows recorded an unexpected restart",
-                Detail = $"Kernel-Power event 41 showed up {stability.KernelPowerCount} time(s) in the last 14 days. Most recent: {powerRecent}. This is an unexpected restart or hard freeze, not a display driver hang.",
+                Detail = $"Kernel-Power event 41 showed up {stability.KernelPowerCount} time(s) in the last 14 days. Most recent: {powerRecent}. This is an unexpected restart or hard freeze, not a display driver hang. Likely causes: CPU or GPU overclock, Curve Optimizer or undervolt too aggressive, EXPO or XMP RAM instability, PSU, overheating, or a forced power-off. RodTune will not change overclocks, Curve Optimizer, or BIOS settings. Try a milder CO like -15 or reset your GPU OC to test.",
                 Severity = FindingSeverity.Warning,
                 Category = "Windows"
             });
@@ -606,6 +591,15 @@ public static class ReportAnalyzer
 
     private static void AnalyzeTune(ScanReport report)
     {
+        report.Findings.Add(new Finding
+        {
+            Id = "vbs",
+            Title = report.Tune.MemoryIntegrityEnabled == true ? "Memory Integrity is on" : "VBS and Memory Integrity",
+            Detail = "RodTune does not turn Memory Integrity off. Open the guide for the tradeoff and the Windows Security path.",
+            Severity = FindingSeverity.Good,
+            Category = "Windows"
+        });
+
         if (report.Tune.PcieAspmEnabled)
         {
             report.Findings.Add(new Finding
@@ -653,10 +647,10 @@ public static class ReportAnalyzer
             report.Findings.Add(new Finding
             {
                 Id = "stop-hogs",
-                Title = "Stop running overlay and companion apps",
-                Detail = "RodTune can close safe overlay processes for this session. Startup disable is a separate checkbox action with Undo.",
+                Title = "Overlay helpers are running",
+                Detail = "Tick dedicated overlay helpers in the checklist if you want RodTune to close them. Discord, Steam, launchers, browsers, and other user apps are never closed.",
                 Severity = FindingSeverity.Info,
-                Fix = FixKind.StopBackgroundHogs,
+                Fix = FixKind.None,
                 Category = "Windows"
             });
         }
@@ -700,6 +694,13 @@ public static class ReportAnalyzer
                 Body = "Open Windows Settings, System, Display, Advanced display, and pick the highest refresh rate for each monitor. Also check the GPU control panel if the top rate is missing."
             });
         }
+
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-discord",
+            Title = "Turn off Discord overlay and hardware acceleration",
+            Body = "In Discord, open User Settings, Overlay, and turn off Enable in-game overlay. Then open Settings, Advanced, and turn off Hardware Acceleration. Restart Discord after that. RodTune does not close Discord."
+        });
 
         report.Guides.Add(new GuideCard
         {
@@ -776,6 +777,21 @@ public static class ReportAnalyzer
             curve.Body += x3d;
             report.Guides.Add(curve);
         }
+    }
+
+    public static string FormatStamp(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "none";
+        }
+
+        if (!DateTimeOffset.TryParse(value, out var stamp))
+        {
+            return value.Trim().TrimEnd('.');
+        }
+
+        return stamp.ToLocalTime().ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static Finding Good(string id, string title, string detail, string category) => new()

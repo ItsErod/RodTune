@@ -37,6 +37,36 @@ public static class DiscordIpc
         return buffer;
     }
 
+    public static string? UserIdFromReadyJson(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("evt", out var evt) || !string.Equals(evt.GetString(), "READY", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (!root.TryGetProperty("data", out var data) || !data.TryGetProperty("user", out var user))
+            {
+                return null;
+            }
+
+            if (user.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+            {
+                var value = id.GetString();
+                return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            }
+        }
+        catch
+        {
+            return null;
+        }
+
+        return null;
+    }
+
     public static string? NameFromReadyJson(string json)
     {
         try
@@ -77,6 +107,12 @@ public static class DiscordIpc
 
     public static async Task<string?> HandshakeAndReadNameAsync(Stream stream, string clientId, CancellationToken cancellationToken)
     {
+        var ready = await HandshakeAndReadReadyAsync(stream, clientId, cancellationToken).ConfigureAwait(false);
+        return ready?.Name;
+    }
+
+    public static async Task<(string? Name, string? UserId)?> HandshakeAndReadReadyAsync(Stream stream, string clientId, CancellationToken cancellationToken)
+    {
         try
         {
             var handshake = JsonSerializer.Serialize(new Dictionary<string, object>
@@ -97,9 +133,10 @@ public static class DiscordIpc
                 }
 
                 var name = NameFromReadyJson(read.Value.Json);
-                if (!string.IsNullOrWhiteSpace(name))
+                var userId = UserIdFromReadyJson(read.Value.Json);
+                if (!string.IsNullOrWhiteSpace(name) || !string.IsNullOrWhiteSpace(userId))
                 {
-                    return name;
+                    return (name, userId);
                 }
             }
         }

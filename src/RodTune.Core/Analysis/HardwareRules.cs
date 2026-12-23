@@ -81,7 +81,9 @@ public static partial class HardwareRules
         return driverDate.Value < utcNow.AddMonths(-18);
     }
 
-    public static bool CacheBloat(long totalBytes) => totalBytes >= 2L * 1024 * 1024 * 1024;
+    public const long CacheWarningBytes = 25L * 1024 * 1024 * 1024;
+
+    public static bool CacheBloat(long totalBytes) => totalBytes > CacheWarningBytes;
 
     public static string FormatBytes(long bytes)
     {

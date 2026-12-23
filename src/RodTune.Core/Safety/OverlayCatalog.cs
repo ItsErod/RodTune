@@ -2,33 +2,26 @@ namespace RodTune.Core.Safety;
 
 public static class OverlayCatalog
 {
-    private static readonly (string Token, string Name, string Note, bool SafeToClose)[] Apps =
+    private static readonly (string Token, string Name, string Note)[] Apps =
     [
-        ("overwolf", "Overwolf", "Overwolf overlays and companion apps can hitch frame times. Safe to close while gaming.", true),
-        ("wallpaper32", "Wallpaper Engine", "Animated wallpapers use GPU time in the background. Safe to pause or close while gaming.", true),
-        ("wallpaper64", "Wallpaper Engine", "Animated wallpapers use GPU time in the background. Safe to pause or close while gaming.", true),
-        ("icue", "Corsair iCUE", "iCUE is usually safe to close after lighting is set. Close it if you see hitching.", true),
-        ("armourycrate", "Armoury Crate", "Armoury Crate and its lighting service can sit on the CPU. Safe to close while gaming if you do not need the overlay.", true),
-        ("lightingservice", "ASUS Lighting Service", "ASUS lighting helpers can wake the CPU. Safe to close while gaming.", true),
-        ("razer", "Razer Synapse", "Synapse is usually safe to close after DPI is set.", true),
-        ("nzxt cam", "NZXT CAM", "CAM polling can hitch some systems. Safe to close while gaming.", true),
-        ("nzxtcam", "NZXT CAM", "CAM polling can hitch some systems. Safe to close while gaming.", true),
-        ("gcc", "Gigabyte Control Center", "Gigabyte Control Center is safe to close while gaming if you do not need it.", true),
-        ("gigabytecontrolcenter", "Gigabyte Control Center", "Gigabyte Control Center is safe to close while gaming if you do not need it.", true),
-        ("msi center", "MSI Center", "MSI Center is safe to close while gaming if you do not need it.", true),
-        ("msicenter", "MSI Center", "MSI Center is safe to close while gaming if you do not need it.", true),
-        ("steelseries", "SteelSeries GG", "SteelSeries GG Moments capture can hitch. Safe to close the overlay while gaming.", true),
-        ("medal", "Medal", "Medal clip capture can hitch 1% lows. Safe to close while gaming.", true),
-        ("nvidia overlay", "NVIDIA App Overlay", "The NVIDIA overlay hooks every frame. Safe to disable while gaming.", true),
-        ("nvidia share", "NVIDIA Share", "NVIDIA Share capture can hitch. Safe to close while gaming.", true),
-        ("discord", "Discord", "Discord is usually fine, but Hardware Overlay can hitch. Turn the overlay off if frames feel uneven.", true)
+        ("nvsphelper64", "NVIDIA Share helper", "Dedicated NVIDIA overlay helper. Safe to close for this session if you tick it."),
+        ("nvidia share", "NVIDIA Share helper", "Dedicated NVIDIA overlay helper. Safe to close for this session if you tick it."),
+        ("nvidia overlay", "NVIDIA overlay helper", "Dedicated NVIDIA overlay helper. Safe to close for this session if you tick it."),
+        ("amdrsserv", "AMD overlay helper", "Dedicated AMD overlay helper. Safe to close for this session if you tick it."),
+        ("amdrssrcext", "AMD overlay helper", "Dedicated AMD overlay helper. Safe to close for this session if you tick it."),
+        ("gamebar", "Xbox Game Bar overlay", "Xbox Game Bar overlay helper. Safe to close for this session if you tick it."),
+        ("xboxgamebar", "Xbox Game Bar overlay", "Xbox Game Bar overlay helper. Safe to close for this session if you tick it."),
+        ("discord", "Discord", "Turn off Discord's in-game overlay and hardware acceleration in Settings. RodTune does not close Discord."),
+        ("overwolf", "Overwolf", "Overwolf is a user app. RodTune does not close it."),
+        ("wallpaper64", "Wallpaper Engine", "Wallpaper Engine is a user app. RodTune does not close it."),
+        ("wallpaper32", "Wallpaper Engine", "Wallpaper Engine is a user app. RodTune does not close it.")
     ];
 
     public static bool TryMatch(string? processName, out string name, out string note, out bool safeToClose)
     {
         name = "";
         note = "";
-        safeToClose = true;
+        safeToClose = false;
         if (string.IsNullOrWhiteSpace(processName) || AntiCheatGuard.IsProtected(processName))
         {
             return false;
@@ -41,7 +34,7 @@ public static class OverlayCatalog
             {
                 name = app.Name;
                 note = app.Note;
-                safeToClose = app.SafeToClose;
+                safeToClose = OverlayClosePolicy.CanClose(processName);
                 return true;
             }
         }

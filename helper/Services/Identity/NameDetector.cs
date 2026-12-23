@@ -8,13 +8,18 @@ namespace RodTune.Services.Identity;
 
 internal static class NameDetector
 {
+    public static string? LastDiscordUserId { get; private set; }
+
     public static async Task<DetectedName> DetectAsync(string? discordClientId, CancellationToken cancellationToken = default)
     {
         string? discordName = null;
+        LastDiscordUserId = null;
         var clientId = FirstClientId(discordClientId);
         if (DiscordIpc.IsUsableClientId(clientId))
         {
-            discordName = await TryDiscordNameAsync(clientId!, cancellationToken).ConfigureAwait(false);
+            var ready = await TryDiscordReadyAsync(clientId!, cancellationToken).ConfigureAwait(false);
+            discordName = ready?.Name;
+            LastDiscordUserId = ready?.UserId;
         }
 
         return NameResolver.Resolve(discordName, WindowsDisplayName(), Environment.UserName, Environment.MachineName);
@@ -57,7 +62,7 @@ internal static class NameDetector
         }
     }
 
-    private static async Task<string?> TryDiscordNameAsync(string clientId, CancellationToken outer)
+    private static async Task<(string? Name, string? UserId)?> TryDiscordReadyAsync(string clientId, CancellationToken outer)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(outer);
         timeout.CancelAfter(DiscordIpc.DefaultTimeoutMs);
@@ -73,10 +78,10 @@ internal static class NameDetector
             {
                 await using var pipe = new NamedPipeClientStream(".", $"discord-ipc-{i}", PipeDirection.InOut, PipeOptions.Asynchronous);
                 await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
-                var name = await DiscordIpc.HandshakeAndReadNameAsync(pipe, clientId, timeout.Token).ConfigureAwait(false);
-                if (!string.IsNullOrWhiteSpace(name))
+                var ready = await DiscordIpc.HandshakeAndReadReadyAsync(pipe, clientId, timeout.Token).ConfigureAwait(false);
+                if (ready is not null && (!string.IsNullOrWhiteSpace(ready.Value.Name) || !string.IsNullOrWhiteSpace(ready.Value.UserId)))
                 {
-                    return name;
+                    return ready;
                 }
             }
             catch

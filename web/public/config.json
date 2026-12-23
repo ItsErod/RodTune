@@ -4,5 +4,6 @@
   "helperDownloadUrl": "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
   "discordClientId": "1585326949662859286",
   "historyEndpoint": "/api/history",
-  "adminEndpoint": "/api/admin"
+  "adminEndpoint": "/api/admin",
+  "latestHelperVersion": "1.3.0"
 }

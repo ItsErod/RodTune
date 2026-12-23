@@ -32,3 +32,8 @@ button:active:not(:disabled) {
 button:disabled {
   opacity: 0.5;
 }
+
+.anchor-flash {
+  outline: 2px solid #f4f4f5;
+  outline-offset: 3px;
+}

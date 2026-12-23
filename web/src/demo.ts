@@ -105,6 +105,26 @@ export const demoReport: ScanReport = {
       category: "Windows"
     },
     {
+      id: "display-stability",
+      title: "Display driver hangs showed up in the last 14 days",
+      detail: "TDR recoveries: 2. NVIDIA driver errors: 1. AMD driver errors: 0. Most recent hang: Dec 20, 6:00 PM.",
+      severity: "Warning",
+      fix: "None",
+      requiresAdmin: false,
+      requiresReboot: false,
+      category: "Display"
+    },
+    {
+      id: "kernel-power",
+      title: "Windows recorded an unexpected restart",
+      detail: "Kernel-Power event 41 showed up 1 time(s) in the last 14 days. Most recent: Dec 18, 9:00 AM.",
+      severity: "Warning",
+      fix: "None",
+      requiresAdmin: false,
+      requiresReboot: false,
+      category: "Windows"
+    },
+    {
       id: "startup",
       title: "Background launchers are set to start with Windows",
       detail: "OneDrive and Epic Games Launcher can sit in RAM and steal CPU time from games.",
@@ -165,14 +185,33 @@ export const demoReport: ScanReport = {
       body: "With G-SYNC or FreeSync on, cap FPS a few frames below the monitor refresh rate."
     },
     {
+      id: "guide-accel",
+      title: "Discord and Chrome hardware acceleration",
+      body: "If a secondary monitor hitches, turn off hardware acceleration in Discord and Chrome, then restart those apps."
+    },
+    {
+      id: "guide-discord",
+      title: "Turn off Discord overlay and hardware acceleration",
+      body: "In Discord, open User Settings, Overlay, and turn off Enable in-game overlay. Then turn off Hardware Acceleration."
+    },
+    {
       id: "guide-cooling",
       title: "CPU temperature and fan curve",
       body: "If CPU temperature stays high at idle, clean dust and set a smoother fan curve. RodTune only reports Celsius."
     }
   ],
   startupApps: [
-    { id: "HKCU:OneDrive", displayName: "Microsoft OneDrive", valueName: "OneDrive", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false },
-    { id: "HKCU:EpicGamesLauncher", displayName: "Epic Games Launcher", valueName: "EpicGamesLauncher", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false }
+    { id: "HKCU:Run:OneDrive", displayName: "Microsoft OneDrive", valueName: "OneDrive", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:Discord", displayName: "Discord", valueName: "Discord", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:Steam", displayName: "Steam", valueName: "Steam", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:EpicGamesLauncher", displayName: "Epic Games Launcher", valueName: "EpicGamesLauncher", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:Spotify", displayName: "Spotify", valueName: "Spotify", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:EA", displayName: "EA App", valueName: "EADM", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:CurseForge", displayName: "CurseForge", valueName: "CurseForge", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:UGG", displayName: "U.GG", valueName: "U.GG", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:DiscordCanary", displayName: "Discord Canary", valueName: "DiscordCanary", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "HKCU:Run:SecurityHealth", displayName: "Windows Security", valueName: "SecurityHealth", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", publisher: "Microsoft", isOffender: false, isProtected: false, locked: true, enabled: true, keepByDefault: true },
+    { id: "HKCU:Run:LGHub", displayName: "Logitech G HUB", valueName: "Logitech G HUB", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: false, isProtected: false, enabled: true, keepByDefault: true }
   ],
   detectedGames: [
     { id: "valorant", name: "Valorant", driveLetter: "D:", mediaType: "HDD", onHdd: true },
@@ -182,12 +221,15 @@ export const demoReport: ScanReport = {
     { gameId: "valorant", gameName: "Valorant", tips: ["Turn on Reflex if the GPU supports it, and keep Vanguard untouched.", "Use the highest refresh rate and disable extra overlays."] },
     { gameId: "fortnite", gameName: "Fortnite", tips: ["In Epic Games Launcher, open Fortnite, the three dots, Options, and turn Pre-download Streamed Assets on.", "Clear DXCache with RodTune, then let DirectX 12 finish shader caching before judging stutter."] }
   ],
-  overlays: [{ name: "Wallpaper Engine", processName: "wallpaper64", note: "Animated wallpapers use GPU time in the background. Safe to pause or close while gaming.", safeToClose: true }],
+  overlays: [
+    { name: "NVIDIA overlay helper", processName: "NVIDIA Overlay", note: "Dedicated NVIDIA overlay helper. Safe to close for this session if you tick it.", safeToClose: true, canClose: true },
+    { name: "Discord", processName: "Discord", note: "Turn off Discord's in-game overlay and hardware acceleration in Settings. RodTune does not close Discord.", safeToClose: false, canClose: false, guideOnly: true }
+  ],
   thermals: { gpuCelsius: 42, cpuCelsius: null, gpuSource: "demo", cpuSource: "N/A" },
   network: { adapterName: "Wi-Fi", adapterType: "Wi-Fi", linkSpeed: "400 Mbps", dnsServers: ["1.1.1.1"], dnsLabel: "Cloudflare", energyEfficientEthernetEnabled: false },
   pcie: { currentWidth: 16, maxWidth: 16, currentGeneration: 4, maxGeneration: 4, belowMaxLink: false },
   uptime: { hours: 80, needsRestart: true },
-  displayStability: { tdrCount: 2, nvidiaDriverErrorCount: 1, amdDriverErrorCount: 0, kernelPowerCount: 1, mostRecentUtc: "2026-12-20T18:00:00Z", mostRecentHangUtc: "2026-12-20T18:00:00Z", mostRecentKernelPowerUtc: "2026-12-18T09:00:00Z", readable: true },
+  displayStability: { tdrCount: 2, nvidiaDriverErrorCount: 1, amdDriverErrorCount: 0, kernelPowerCount: 1, mostRecentUtc: "2026-12-20T18:00:00Z", mostRecentHangUtc: "2026-12-20T18:00:00Z", mostRecentKernelPowerUtc: "2026-12-18T09:00:00Z", readable: true, recentEvents: [{ source: "Display", eventId: 4101, timeUtc: "2026-12-20T18:00:00Z", excerpt: "Display driver stopped responding and has recovered.", kernelPower: false }, { source: "Microsoft-Windows-Kernel-Power", eventId: 41, timeUtc: "2026-12-18T09:00:00Z", excerpt: "The system has rebooted without cleanly shutting down first.", kernelPower: true }] },
   pcName: "DEMO-PC",
   biosVendor: "asus",
   healthScore: 44,

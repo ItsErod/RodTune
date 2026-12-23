@@ -333,12 +333,17 @@ internal static class ExtraScanner
                     continue;
                 }
 
+                var visible = false;
+                try { visible = process.MainWindowHandle != IntPtr.Zero; } catch { visible = true; }
+                var canClose = OverlayClosePolicy.CanClose(process.ProcessName, visible);
                 report.Overlays.Add(new OverlayProcess
                 {
                     Name = name,
                     ProcessName = process.ProcessName,
                     Note = note,
-                    SafeToClose = safe
+                    SafeToClose = canClose,
+                    CanClose = canClose,
+                    GuideOnly = !canClose
                 });
             }
             catch
@@ -451,6 +456,21 @@ internal static class ExtraScanner
                     if (hang && record.TimeCreated is DateTime created && (newestHang is null || created > newestHang))
                     {
                         newestHang = created;
+                    }
+
+                    if ((hang || (provider.Contains("Kernel-Power", StringComparison.OrdinalIgnoreCase) && id == 41)) && snapshot.RecentEvents.Count < 6)
+                    {
+                        var message = "";
+                        try { message = record.FormatDescription() ?? ""; } catch { message = ""; }
+                        if (message.Length > 180) message = message[..180];
+                        snapshot.RecentEvents.Add(new StabilityEvent
+                        {
+                            Source = provider,
+                            EventId = id,
+                            TimeUtc = record.TimeCreated?.ToUniversalTime().ToString("o") ?? "",
+                            Excerpt = message,
+                            KernelPower = provider.Contains("Kernel-Power", StringComparison.OrdinalIgnoreCase) && id == 41
+                        });
                     }
                 }
             }

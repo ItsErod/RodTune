@@ -9,6 +9,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly LocalHttpServer _server;
     private readonly HelperOptions _options;
     private readonly NotifyIcon _tray;
+    private readonly System.Windows.Forms.Timer _idleTimer;
     private bool _cleanupStarted;
 
     public TrayContext(HelperSession session, LocalHttpServer server, HelperOptions options)
@@ -31,6 +32,16 @@ internal sealed class TrayContext : ApplicationContext
             Icon = LoadIcon()
         };
         _tray.DoubleClick += (_, _) => Program.OpenDashboard(_options.LocalUrl, _server.Port, _session.Token);
+
+        _idleTimer = new System.Windows.Forms.Timer { Interval = 30_000 };
+        _idleTimer.Tick += (_, _) =>
+        {
+            if (_server.Idle.ShouldExit(DateTime.Now.ToUniversalTime()))
+            {
+                RequestCleanup();
+            }
+        };
+        _idleTimer.Start();
     }
 
     public void RequestCleanup()
@@ -74,25 +85,26 @@ internal sealed class TrayContext : ApplicationContext
 
         if (deleteExe)
         {
+            HelperRunOnce.Clear();
             ScheduleSelfDelete();
         }
 
+        _idleTimer.Stop();
         ExitThread();
     }
 
     private static void ScheduleSelfDelete()
     {
-        var exe = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(exe))
+        var command = RodTune.Core.Safety.HelperSelfDelete.DeleteCommand(Environment.ProcessPath);
+        if (command is null)
         {
             return;
         }
 
-        var cmd = $"/c ping 127.0.0.1 -n 3 > nul & del /f /q \"{exe}\"";
         Process.Start(new ProcessStartInfo
         {
             FileName = "cmd.exe",
-            Arguments = cmd,
+            Arguments = command["cmd.exe ".Length..],
             CreateNoWindow = true,
             UseShellExecute = false
         });
@@ -120,6 +132,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            _idleTimer.Dispose();
             _tray.Dispose();
         }
 

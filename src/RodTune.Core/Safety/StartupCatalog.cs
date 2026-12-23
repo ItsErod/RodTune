@@ -6,8 +6,6 @@ public static class StartupCatalog
     [
         ("riot client", "Riot Client"),
         ("riotclient", "Riot Client"),
-        ("lghub", "Logitech G HUB"),
-        ("logitech gaming", "Logitech G HUB"),
         ("ituneshelper", "iTunes Helper"),
         ("itunes helper", "iTunes Helper"),
         ("unified remote", "Unified Remote"),
@@ -39,25 +37,14 @@ public static class StartupCatalog
         ("ccleaner", "CCleaner"),
         ("overwolf", "Overwolf"),
         ("wallpaper engine", "Wallpaper Engine"),
-        ("wallpaper32", "Wallpaper Engine"),
-        ("razer synapse", "Razer Synapse"),
-        ("razeraxon", "Razer Synapse"),
-        ("icue", "Corsair iCUE"),
-        ("corsair", "Corsair iCUE"),
-        ("steelseries", "SteelSeries GG"),
-        ("nzxt cam", "NZXT CAM"),
-        ("armoury crate", "Armoury Crate"),
-        ("armourycrate", "Armoury Crate"),
-        ("nvidia app", "NVIDIA App"),
-        ("nvbackend", "NVIDIA App"),
-        ("geforce experience", "NVIDIA App")
+        ("wallpaper32", "Wallpaper Engine")
     ];
 
     public static bool TryMatchOffender(string? name, string? command, out string label)
     {
         label = "";
         var haystack = $"{name} {command}".ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(haystack) || AntiCheatGuard.IsProtected(haystack))
+        if (string.IsNullOrWhiteSpace(haystack) || AntiCheatGuard.IsProtected(haystack) || StartupPolicy.IsEssential(name, command))
         {
             return false;
         }

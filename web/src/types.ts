@@ -16,6 +16,8 @@ export type FixKind =
   | "DisableNicInterruptModeration"
   | "DisableNicFlowControl"
   | "StopBackgroundHogs"
+  | "RaiseTdrDelay"
+  | "DisableFastStartup"
   | number;
 
 export interface MonitorInfo {
@@ -64,8 +66,15 @@ export interface StartupApp {
   valueName: string;
   location: string;
   hive: string;
+  publisher?: string;
+  source?: string;
+  kind?: string;
+  enabled?: boolean;
   isOffender: boolean;
   isProtected: boolean;
+  locked?: boolean;
+  keepByDefault?: boolean;
+  requiresAdmin?: boolean;
   selected?: boolean;
 }
 
@@ -120,12 +129,13 @@ export interface ScanReport {
   network?: { adapterName: string; adapterType: string; linkSpeed: string; dnsServers: string[]; dnsLabel: string; energyEfficientEthernetEnabled: boolean; realtekGaming25GbE?: boolean };
   pcie?: { currentWidth?: number | null; maxWidth?: number | null; currentGeneration?: number | null; maxGeneration?: number | null; belowMaxLink: boolean };
   uptime?: { hours: number; needsRestart: boolean };
-  displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; mostRecentHangUtc?: string | null; mostRecentKernelPowerUtc?: string | null; readable: boolean };
+  displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; mostRecentHangUtc?: string | null; mostRecentKernelPowerUtc?: string | null; readable: boolean; recentEvents?: { source: string; eventId: number; timeUtc: string; excerpt: string; kernelPower: boolean }[] };
   biosVendor?: string;
   pcName?: string;
   healthScore: number;
   healthGrade: string;
   appliedFixes: string[];
+  startupKeepIds?: string[];
 }
 
 export interface DetectedGame {
@@ -147,6 +157,8 @@ export interface OverlayProcess {
   processName: string;
   note: string;
   safeToClose: boolean;
+  canClose?: boolean;
+  guideOnly?: boolean;
 }
 
 export interface ReportPayload {
@@ -199,6 +211,7 @@ export interface SiteConfig {
   discordClientId?: string;
   historyEndpoint?: string;
   adminEndpoint?: string;
+  latestHelperVersion?: string;
 }
 
 export interface BackupItem {

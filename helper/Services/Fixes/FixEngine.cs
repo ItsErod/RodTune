@@ -19,7 +19,9 @@ public sealed class FixEngine
         FixKind.DisableEthernetPowerSaving or
         FixKind.DisablePcieAspm or
         FixKind.DisableNicInterruptModeration or
-        FixKind.DisableNicFlowControl;
+        FixKind.DisableNicFlowControl or
+        FixKind.RaiseTdrDelay or
+        FixKind.DisableFastStartup;
 
     public FixResult Apply(FixKind kind, ScanReport report, IReadOnlyList<StartupApp>? selectedStartup = null, bool createRestorePoint = false)
     {
@@ -54,6 +56,8 @@ public sealed class FixEngine
             FixKind.DisableNicInterruptModeration => DisableNicProperty(report, "Interrupt Moderation", "disable-nic-im"),
             FixKind.DisableNicFlowControl => DisableNicProperty(report, "Flow Control", "disable-nic-flow"),
             FixKind.StopBackgroundHogs => StopBackgroundHogs(report),
+            FixKind.RaiseTdrDelay => RaiseTdrDelay(),
+            FixKind.DisableFastStartup => DisableFastStartup(),
             _ => new FixResult { Success = false, Message = "Unknown fix." }
         };
     }
@@ -92,12 +96,41 @@ public sealed class FixEngine
                 RegistryWriter.Restore(entry);
             }
 
-            foreach (var start in record.Startup)
+            if (record.Startup.Count > 0)
             {
-                var hive = start.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase)
-                    ? RegistryHive.LocalMachine
-                    : RegistryHive.CurrentUser;
-                RegistryWriter.SetString(hive, start.Path, start.Name, start.Command);
+                var snapshot = new StartupSnapshot
+                {
+                    Entries = record.Startup.Select(start => new StartupSnapshotEntry
+                    {
+                        Id = start.Name,
+                        DisplayName = start.Name,
+                        Kind = string.IsNullOrWhiteSpace(start.Kind) ? "Run" : start.Kind,
+                        Hive = start.Hive,
+                        ApprovedPath = start.ApprovedPath,
+                        ApprovedName = string.IsNullOrWhiteSpace(start.ApprovedName) ? start.Name : start.ApprovedName,
+                        PreviousApprovedBase64 = start.PreviousApprovedBase64,
+                        WasEnabled = start.WasEnabled,
+                        TaskName = start.TaskName,
+                        StorePackage = start.StorePackage,
+                        StoreTask = start.StoreTask,
+                        PreviousStoreState = start.PreviousStoreState
+                    }).ToList()
+                };
+
+                if (record.Startup.Any(start => !string.IsNullOrWhiteSpace(start.ApprovedPath) || start.Kind is "Task" or "Store" or "StartupFolder" or "Run32"))
+                {
+                    new RodTune.Services.Startup.WindowsStartupBackend().Restore(snapshot);
+                }
+                else
+                {
+                    foreach (var start in record.Startup)
+                    {
+                        var hive = start.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase)
+                            ? RegistryHive.LocalMachine
+                            : RegistryHive.CurrentUser;
+                        RegistryWriter.SetString(hive, start.Path, start.Name, start.Command);
+                    }
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(record.PreviousPowerPlanGuid))
@@ -155,6 +188,28 @@ public sealed class FixEngine
         RegistryWriter.SetDword(RegistryHive.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1);
         RegistryWriter.SetDword(RegistryHive.CurrentUser, @"Software\Microsoft\GameBar", "AllowAutoGameMode", 1);
         return Ok(backup, "Windows Game Mode is on.");
+    }
+
+    private FixResult RaiseTdrDelay()
+    {
+        const string path = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+        var backup = NewBackup("raise-tdr", "Raise TDR timeout to 8 seconds", requiresAdmin: true);
+        backup.Registry.Add(RegistryWriter.Capture(RegistryHive.LocalMachine, "HKLM", path, "TdrDelay"));
+        backup.Registry.Add(RegistryWriter.Capture(RegistryHive.LocalMachine, "HKLM", path, "TdrDdiDelay"));
+        _backups.Save(backup);
+        RegistryWriter.SetDword(RegistryHive.LocalMachine, path, "TdrDelay", 8);
+        RegistryWriter.SetDword(RegistryHive.LocalMachine, path, "TdrDdiDelay", 8);
+        return new FixResult { Success = true, Message = "TDR timeout set to 8 seconds. Restart Windows for the change to take effect.", BackupId = backup.Id, RequiresReboot = true };
+    }
+
+    private FixResult DisableFastStartup()
+    {
+        const string path = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+        var backup = NewBackup("disable-fast-startup", "Turn off Fast Startup", requiresAdmin: true);
+        backup.Registry.Add(RegistryWriter.Capture(RegistryHive.LocalMachine, "HKLM", path, "HiberbootEnabled"));
+        _backups.Save(backup);
+        RegistryWriter.SetDword(RegistryHive.LocalMachine, path, "HiberbootEnabled", 0);
+        return Ok(backup, "Fast Startup is off. The next Restart or Shut Down will fully reset the kernel.");
     }
 
     private FixResult EnableHags()
@@ -262,52 +317,39 @@ public sealed class FixEngine
 
     private FixResult DisableStartup(IReadOnlyList<StartupApp> selected)
     {
-        var chosen = selected.Where(s => s.Selected && s.IsOffender && !s.IsProtected && !AntiCheatGuard.IsProtected(s.DisplayName + " " + s.Command)).ToList();
-        if (chosen.Count == 0)
+        var backend = new RodTune.Services.Startup.WindowsStartupBackend();
+        var apps = backend.List();
+        var disableIds = selected.Where(s => s.Selected).Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keepIds = apps.Where(app => app.Locked || !disableIds.Contains(app.Id)).Select(app => app.Id).ToList();
+        var applied = RodTune.Core.Safety.StartupManager.Apply(backend, keepIds, Elevation.IsAdministrator());
+        if (!applied.Success)
         {
-            return new FixResult { Success = false, Message = "Select at least one startup app to disable." };
+            return new FixResult { Success = false, Message = applied.Message };
         }
 
-        var needsAdmin = chosen.Any(c => c.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase));
-        if (needsAdmin && !Elevation.IsAdministrator())
+        var snapshot = new RodTune.Core.Safety.StartupKeepStore().LoadSnapshot() ?? backend.Capture();
+        var backup = NewBackup("disable-startup", "Disable selected startup apps", apps.Any(app => disableIds.Contains(app.Id) && app.RequiresAdmin));
+        foreach (var entry in snapshot.Entries.Where(entry => disableIds.Contains(entry.Id) || applied.DisabledNames.Contains(entry.DisplayName)))
         {
-            return new FixResult { Success = false, Message = "Disabling a machine-wide startup app needs administrator rights." };
-        }
-
-        var backup = NewBackup("disable-startup", "Disable selected startup apps", needsAdmin);
-        foreach (var app in chosen)
-        {
-            if (app.Hive.Equals("Folder", StringComparison.OrdinalIgnoreCase))
-            {
-                backup.Notes.Add("Startup folder shortcuts are left in place. Disable those from Task Manager if needed.");
-                continue;
-            }
-
             backup.Startup.Add(new StartupBackupEntry
             {
-                Hive = app.Hive,
-                Path = app.RegistryPath,
-                Name = app.ValueName,
-                Command = app.Command
+                Hive = entry.Hive,
+                Path = entry.ApprovedPath,
+                Name = entry.Id,
+                Kind = entry.Kind,
+                ApprovedPath = entry.ApprovedPath,
+                ApprovedName = entry.ApprovedName,
+                PreviousApprovedBase64 = entry.PreviousApprovedBase64,
+                WasEnabled = entry.WasEnabled,
+                TaskName = entry.TaskName,
+                StorePackage = entry.StorePackage,
+                StoreTask = entry.StoreTask,
+                PreviousStoreState = entry.PreviousStoreState
             });
         }
 
         _backups.Save(backup);
-
-        foreach (var app in chosen)
-        {
-            if (app.Hive.Equals("Folder", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var hive = app.Hive.Equals("HKLM", StringComparison.OrdinalIgnoreCase)
-                ? RegistryHive.LocalMachine
-                : RegistryHive.CurrentUser;
-            RegistryWriter.DeleteValue(hive, app.RegistryPath, app.ValueName);
-        }
-
-        return Ok(backup, $"Disabled {backup.Startup.Count} startup app(s). Undo restores the original Run entries.");
+        return Ok(backup, applied.Message + " Undo restores the StartupApproved flags.");
     }
 
     private FixResult SetMonitorMaxHz(ScanReport report)
@@ -383,13 +425,28 @@ public sealed class FixEngine
         return Ok(backup, $"{displayName} is disabled on {adapter}.");
     }
 
-    private FixResult StopBackgroundHogs(ScanReport report)
+    public FixResult CloseSelectedOverlays(IReadOnlyCollection<string> processNames)
     {
-        var names = report.Overlays.Where(o => o.SafeToClose).Select(o => o.ProcessName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var names = processNames
+            .Where(name => OverlayClosePolicy.CanClose(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
         if (names.Count == 0)
         {
-            return new FixResult { Success = false, Message = "No safe background hog process is running." };
+            return new FixResult { Success = false, Message = "Tick at least one overlay helper. User apps are never closed." };
         }
+
+        return StopNamedOverlays(names);
+    }
+
+    private FixResult StopBackgroundHogs(ScanReport report)
+    {
+        _ = report;
+        return new FixResult { Success = false, Message = "Tick overlay helpers in the checklist. RodTune does not close Discord or other user apps." };
+    }
+
+    private FixResult StopNamedOverlays(IReadOnlyCollection<string> names)
+    {
 
         var backup = NewBackup("stop-hogs", "Stop background overlay processes", requiresAdmin: false);
         backup.Notes.Add("Stopped processes are not restarted by Undo. Startup entries are unchanged unless you also disable them.");
@@ -401,8 +458,10 @@ public sealed class FixEngine
         {
             try
             {
+                var visible = false;
+                try { visible = process.MainWindowHandle != IntPtr.Zero; } catch { visible = true; }
                 if (names.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase) &&
-                    !RodTune.Core.Safety.AntiCheatGuard.IsProtected(process.ProcessName))
+                    OverlayClosePolicy.CanClose(process.ProcessName, visible))
                 {
                     process.Kill(true);
                     stopped++;

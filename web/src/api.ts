@@ -31,6 +31,10 @@ export async function pingHelper(port: number): Promise<boolean> {
   }
 }
 
+export async function checkHelperUpdate(target: HelperTarget) {
+  return helperFetch<{ currentVersion: string; latestVersion?: string; state: string; message: string }>(target, "/api/update", { method: "POST" });
+}
+
 export async function pairWithCode(port: number, code: string): Promise<HelperTarget> {
   const response = await fetch(`http://127.0.0.1:${port}/api/pair`, {
     method: "POST",
@@ -85,6 +89,61 @@ export function undoBackup(target: HelperTarget, backupId?: string) {
   });
 }
 
+export function saveStartupKeep(target: HelperTarget, keepIds: string[]) {
+  return helperFetch<{ ok: boolean }>(target, "/api/startup/keep", {
+    method: "POST",
+    body: JSON.stringify({ keepIds })
+  });
+}
+
+export function applyStartupKeep(target: HelperTarget, keepIds: string[]) {
+  return helperFetch<{ success: boolean; message: string; disabledNames?: string[] }>(target, "/api/startup/apply", {
+    method: "POST",
+    body: JSON.stringify({ keepIds })
+  });
+}
+
+export function toggleStartup(target: HelperTarget, id: string, enabled: boolean) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/startup/toggle", {
+    method: "POST",
+    body: JSON.stringify({ id, enabled })
+  });
+}
+
+export function closeOverlayHelpers(target: HelperTarget, processNames: string[]) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/overlays/close", {
+    method: "POST",
+    body: JSON.stringify({ processNames })
+  });
+}
+
+export function undoStartupApply(target: HelperTarget) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/startup/undo", { method: "POST" });
+}
+
+export function openHelperTarget(target: HelperTarget, page: string) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/open", {
+    method: "POST",
+    body: JSON.stringify({ target: page })
+  });
+}
+
+export function listCrashDumps(target: HelperTarget) {
+  return helperFetch<{ dumps: { name: string; writtenUtc: string }[]; bugChecks: string[] }>(target, "/api/crash-dumps");
+}
+
+export function startMemoryDiagnostic(target: HelperTarget) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/memory-diagnostic", { method: "POST" });
+}
+
+export function repairWindowsFiles(target: HelperTarget) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/repair-windows", { method: "POST" });
+}
+
+export function checkGpuDriver(target: HelperTarget) {
+  return helperFetch<{ installed: string; vendor: string; page: string; message: string }>(target, "/api/driver-check");
+}
+
 export function cleanupHelper(target: HelperTarget, deleteBackups: boolean) {
   return helperFetch<{ ok: boolean }>(target, "/api/cleanup", {
     method: "POST",
@@ -106,7 +165,8 @@ export async function loadConfig(): Promise<SiteConfig> {
         helperDownloadUrl: loaded.helperDownloadUrl || "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
         discordClientId: loaded.discordClientId,
         historyEndpoint: loaded.historyEndpoint || "/api/history",
-        adminEndpoint: loaded.adminEndpoint || "/api/admin"
+        adminEndpoint: loaded.adminEndpoint || "/api/admin",
+        latestHelperVersion: loaded.latestHelperVersion || "1.3.0"
       };
     }
   } catch {
@@ -118,7 +178,8 @@ export async function loadConfig(): Promise<SiteConfig> {
     helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
     discordClientId: "1585326949662859286",
     historyEndpoint: "/api/history",
-    adminEndpoint: "/api/admin"
+    adminEndpoint: "/api/admin",
+    latestHelperVersion: "1.3.0"
   };
 }
 

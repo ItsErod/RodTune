@@ -48,7 +48,7 @@ public class SecurityAndReportTests
         Assert.Contains(GameCatalog.TipsFor("fortnite"), tip => tip.Contains("Realtek Gaming 2.5GbE"));
         Assert.True(OverlayCatalog.TryMatch("wallpaper64", out var overlay, out _, out var safe));
         Assert.Equal("Wallpaper Engine", overlay);
-        Assert.True(safe);
+        Assert.False(safe);
         Assert.False(OverlayCatalog.TryMatch("vgc", out _, out _, out _));
     }
 

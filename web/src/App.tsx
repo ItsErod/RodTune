@@ -3,7 +3,15 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   applyAll,
   applyFix,
+  applyStartupKeep,
+  checkGpuDriver,
+  checkHelperUpdate,
+  closeOverlayHelpers,
   cleanupHelper,
+  listCrashDumps,
+  openHelperTarget,
+  repairWindowsFiles,
+  startMemoryDiagnostic,
   deleteHistory,
   listBackups,
   listHistory,
@@ -14,8 +22,11 @@ import {
   saveHelperName,
   saveHistoryScan,
   scanPc,
+  saveStartupKeep,
   sendReport,
+  toggleStartup,
   undoBackup,
+  undoStartupApply,
   type HelperTarget
 } from "./api";
 import { diffBaseline, loadBaseline, resetBaseline, saveBaseline, stillNeedsBios, type BaselineSnapshot } from "./baseline";
@@ -34,6 +45,9 @@ import {
   savePendingHistory
 } from "./history";
 import { HistoryPanel } from "./HistoryPanel";
+import { actionsForFinding, type CardAction } from "./cardActions";
+import { jumpTo, linksForFinding } from "./links";
+import { OverlayPanel, StartupPanel } from "./StartupPanel";
 import { formatBytes } from "./privacy";
 import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
 import type { BackupItem, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
@@ -68,7 +82,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
-  const [selectedStartup, setSelectedStartup] = useState<string[]>([]);
+  const [keepStartup, setKeepStartup] = useState<string[]>([]);
+  const [closeOverlays, setCloseOverlays] = useState<string[]>([]);
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [deleteBackups, setDeleteBackups] = useState(false);
   const [copyFallback, setCopyFallback] = useState(false);
@@ -122,9 +137,25 @@ export default function App() {
     setBusy(true);
     try {
       const alive = await pingHelper(next.port);
-      if (!alive) throw new Error("RodTune Helper is not running on this PC.");
+      if (!alive) {
+        setTarget(null);
+        setReport(null);
+        throw new Error("The helper is not running. Download RodTune-Helper.exe again. History and undo backups stay on this PC.");
+      }
       setTarget(next);
       setDemoMode(false);
+      try {
+        const update = await checkHelperUpdate(next);
+        if (update.state === "available" || update.state === "restarting") {
+          setStatus(update.message || `Updating helper to v${update.latestVersion || activeConfig.latestHelperVersion || ""}`);
+        } else if (update.state === "current") {
+          setStatus("Helper is up to date.");
+        } else if (update.state === "failed") {
+          setStatus(update.message);
+        }
+      } catch {
+        // Update checks fail silently when GitHub is offline or rate limited.
+      }
       const identity = await hydrateIdentity(next, activeConfig);
       setStatus("Connected to the local helper.");
       if (scanAfter) await runScan(next, send, identity.name, identity.key);
@@ -163,6 +194,9 @@ export default function App() {
     try {
       const next = await scanPc(active);
       setReport(next);
+      setKeepStartup(next.startupKeepIds?.length ? next.startupKeepIds : next.startupApps.filter((app) => app.keepByDefault || app.locked).map((app) => app.id));
+      setCloseOverlays([]);
+      setTipsOpen((next.gameTips?.length ?? 0) > 0);
       setBackups(await listBackups(active));
       applyBaseline(next);
       await persistScan(next, name, key, undoneFixes);
@@ -227,9 +261,57 @@ export default function App() {
     setDisplayName("Demo Friend");
     setNameSource("Discord");
     setHistoryScans(structuredClone(demoHistory));
+    setKeepStartup(next.startupApps.filter((app) => app.keepByDefault || app.locked).map((app) => app.id));
+    setCloseOverlays([]);
+    setTipsOpen(true);
     setView("dashboard");
     applyBaseline(next);
     setStatus("Demo Mode is on. This sample PC is not your hardware. Auto-send stays off for sample data.");
+  }
+
+  async function runCardAction(action: CardAction) {
+    if (action.kind === "guide") {
+      jumpTo(action.href, () => setTipsOpen(true));
+      return;
+    }
+    if (action.kind === "fix") {
+      if (action.confirm && !window.confirm(action.confirm)) return;
+      await onFix(action.fix);
+      return;
+    }
+    if (demoMode) {
+      setStatus("Demo Mode does not open Windows settings or run repair tools.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      if (action.kind === "open") {
+        const result = await openHelperTarget(target, action.target);
+        setStatus(result.message);
+      } else if (action.kind === "driver") {
+        const result = await checkGpuDriver(target);
+        setStatus(result.message);
+        await openHelperTarget(target, result.page);
+      } else if (action.kind === "dumps") {
+        const result = await listCrashDumps(target);
+        const dumps = result.dumps.map((dump) => `${dump.name} (${formatStamp(dump.writtenUtc)})`).join(", ") || "none";
+        setStatus(`Minidumps: ${dumps}. BugCheck events: ${result.bugChecks.join(" | ") || "none"}.`);
+      } else if (action.kind === "memory") {
+        if (!window.confirm(action.confirm)) return;
+        const result = await startMemoryDiagnostic(target);
+        setStatus(result.message);
+      } else if (action.kind === "repair") {
+        if (!window.confirm(action.confirm)) return;
+        setStatus("Repairing Windows files. This can take several minutes...");
+        const result = await repairWindowsFiles(target);
+        setStatus(result.message);
+      }
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "That action failed.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function onFix(fix: string) {
@@ -237,12 +319,12 @@ export default function App() {
     setBusy(true);
     try {
       if (demoMode) {
-        const next = applyDemoFix(report, fix, selectedStartup);
+        const next = applyDemoFix(report, fix, []);
         setReport(next);
         applyBaseline(next);
         setStatus("Demo fix applied. Use Send Report if you want to share the new result.");
       } else if (target) {
-        const result = await applyFix(target, fix, selectedStartup, restorePoint);
+        const result = await applyFix(target, fix, [], restorePoint);
         setStatus(result.message);
         await runScan(target, false);
       }
@@ -292,6 +374,89 @@ export default function App() {
       await runScan(target, false);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Undo failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function applyStartupChoices() {
+    if (!report) return;
+    setBusy(true);
+    try {
+      if (demoMode) {
+        const disabled = report.startupApps.filter((app) => !app.locked && !keepStartup.includes(app.id) && app.enabled !== false);
+        const next = structuredClone(report);
+        next.startupApps = next.startupApps.map((app) => disabled.some((item) => item.id === app.id) ? { ...app, enabled: false } : app);
+        next.appliedFixes = [...next.appliedFixes, `Disabled ${disabled.length} startup app(s): ${disabled.map((app) => app.displayName).join(", ")}.`];
+        setReport(next);
+        setStatus(next.appliedFixes[next.appliedFixes.length - 1]);
+        return;
+      }
+      if (!target) return;
+      const result = await applyStartupKeep(target, keepStartup);
+      setStatus(result.message);
+      await runScan(target, false);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not apply startup choices.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleStartupChoice(id: string, enabled: boolean) {
+    if (demoMode && report) {
+      setReport({ ...report, startupApps: report.startupApps.map((app) => app.id === id ? { ...app, enabled } : app) });
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await toggleStartup(target, id, enabled);
+      setStatus(result.message);
+      await runScan(target, false);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not change that startup app.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undoStartupChoices() {
+    if (demoMode) {
+      setReport(structuredClone(demoReport));
+      setStatus("Demo startup choices restored.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await undoStartupApply(target);
+      setStatus(result.message);
+      await runScan(target, false);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not undo the last startup apply.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function closeTickedOverlays() {
+    if (!report || closeOverlays.length === 0) return;
+    if (demoMode) {
+      setReport({ ...report, overlays: (report.overlays ?? []).filter((overlay) => !closeOverlays.includes(overlay.processName)) });
+      setCloseOverlays([]);
+      setStatus("Closed the ticked demo overlay helpers.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await closeOverlayHelpers(target, closeOverlays);
+      setStatus(result.message);
+      setCloseOverlays([]);
+      await runScan(target, false);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not close those overlay helpers.");
     } finally {
       setBusy(false);
     }
@@ -409,7 +574,7 @@ export default function App() {
   const connected = Boolean(target) || demoMode;
 
   return (
-    <div className="mx-auto min-h-screen max-w-6xl px-4 py-10">
+    <div id="top" className="mx-auto min-h-screen max-w-6xl px-4 py-10">
       <header className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune</p>
@@ -453,6 +618,7 @@ export default function App() {
             </label>
             <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
             <p className="mt-3 text-sm text-zinc-500">Double-click RodTune-Helper.exe. It opens this site already paired. If you opened the site first, enter the 6-character code from the tray tooltip.</p>
+            <p className="mt-2 text-sm text-zinc-500">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay.</p>
             <div className="mt-4 flex gap-2">
               <input className="w-28 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 uppercase" maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
               <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !configReady} onClick={() => void onPair()}>Pair helper</button>
@@ -558,81 +724,103 @@ export default function App() {
                       <p className={severityClass(finding.severity)}>{severityLabel(finding.severity)}</p>
                       <h3 className="mt-1 text-base font-semibold">{finding.title}</h3>
                       <p className="mt-1 text-sm text-zinc-400">{finding.detail}</p>
+                      {(finding.id === "display-stability" || finding.id === "kernel-power") && (
+                        <ul className="mt-2 space-y-1 text-xs text-zinc-500">
+                          {(report.displayStability?.recentEvents ?? []).filter((event) => finding.id === "kernel-power" ? event.kernelPower : !event.kernelPower).slice(0, 4).map((event) => (
+                            <li key={event.timeUtc + event.eventId}>{formatStamp(event.timeUtc)} · {event.source} {event.eventId}: {event.excerpt || "No message excerpt."}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
-                    {fixName(finding.fix) !== "None" && fixName(finding.fix) !== "DisableStartupApps" && (
-                      <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void onFix(fixName(finding.fix))}>
-                        {finding.requiresAdmin ? "Fix (admin)" : "Fix"}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {linksForFinding(finding.id).filter((link) => !link.href.startsWith("#guide-") || report.guides.some((guide) => `#${guide.id}` === link.href)).map((link) => (
+                        <button key={link.href + link.label} className="rounded-lg border border-zinc-700 px-3 py-2 text-sm" onClick={() => jumpTo(link.href, () => setTipsOpen(true))}>{link.label}</button>
+                      ))}
+                      {actionsForFinding(finding, report).map((action) => (
+                        <button key={JSON.stringify(action)} className="rounded-lg bg-zinc-100 px-3 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void runCardAction(action)}>
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </Card>
               </motion.div>
             ))}
           </section>
 
-          <Card>
-            <h2 className="text-lg font-semibold">Display and driver stability</h2>
+          <section id="display-stability" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-lg font-semibold">Display and driver stability</h2>
+              <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
+            </div>
             <p className="mt-2 text-sm text-zinc-400">
               Last 14 days: TDR {report.displayStability?.tdrCount ?? 0}, NVIDIA {report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD {report.displayStability?.amdDriverErrorCount ?? 0}. Unexpected restarts (Kernel-Power 41): {report.displayStability?.kernelPowerCount ?? 0}.
               Latest hang: {formatStamp(report.displayStability?.mostRecentHangUtc)}. Latest unexpected restart: {formatStamp(report.displayStability?.mostRecentKernelPowerUtc)}.
             </p>
-          </Card>
+          </section>
 
           {(report.overlays?.length ?? 0) > 0 && (
-            <Card>
-              <h2 className="text-lg font-semibold">Overlays and background hogs</h2>
-              <div className="mt-3 space-y-2 text-sm text-zinc-300">
-                {report.overlays?.map((overlay) => (
-                  <p key={overlay.name}><span className="font-medium text-zinc-100">{overlay.name}</span>: {overlay.note}</p>
-                ))}
-              </div>
-            </Card>
+            <OverlayPanel
+              overlays={report.overlays ?? []}
+              closeNames={closeOverlays}
+              busy={busy}
+              onCloseChange={setCloseOverlays}
+              onClose={() => void closeTickedOverlays()}
+            />
           )}
 
           {(report.gameTips?.length ?? 0) > 0 && (
-            <Card>
-              <button className="text-lg font-semibold" onClick={() => setTipsOpen((open) => !open)}>Tips for Your Games</button>
-              <AnimatePresence>
-                {tipsOpen && (
-                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-3 space-y-3 overflow-hidden">
-                    {report.gameTips?.map((tip) => (
-                      <div key={tip.gameId}>
-                        <p className="font-medium">{tip.gameName}</p>
-                        <ul className="mt-1 list-disc pl-5 text-sm text-zinc-400">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
-                      </div>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </Card>
+            <section id="game-tips" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <button className="text-lg font-semibold" onClick={() => setTipsOpen((open) => !open)}>Tips for Your Games</button>
+                <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
+              </div>
+              {tipsOpen && (
+                <div className="mt-3 space-y-3">
+                  {report.gameTips?.map((tip) => (
+                    <div key={tip.gameId}>
+                      <p className="font-medium">{tip.gameName}</p>
+                      <ul className="mt-1 list-disc pl-5 text-sm text-zinc-400">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
 
-          <Card>
-            <h2 className="text-lg font-semibold">Startup apps you can disable</h2>
-            <p className="mt-1 text-sm text-zinc-500">Vanguard and other anti-cheat services are never listed as disable targets.</p>
-            <div className="mt-3 space-y-2">
-              {report.startupApps.filter((app) => app.isOffender && !app.isProtected).map((app) => (
-                <label key={app.id} className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" checked={selectedStartup.includes(app.id)} onChange={(event) => setSelectedStartup((current) => event.target.checked ? [...current, app.id] : current.filter((id) => id !== app.id))} />
-                  <span>{app.displayName}<span className="mt-0.5 block text-xs text-zinc-500">{app.valueName || app.id}</span></span>
-                </label>
-              ))}
-            </div>
-            <button className="mt-3 rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || selectedStartup.length === 0} onClick={() => void onFix("DisableStartupApps")}>Disable selected startup apps</button>
-          </Card>
+          <StartupPanel
+            apps={report.startupApps}
+            keepIds={keepStartup}
+            busy={busy}
+            onKeepChange={(ids) => {
+              setKeepStartup(ids);
+              if (target) void saveStartupKeep(target, ids).catch(() => undefined);
+            }}
+            onApply={() => void applyStartupChoices()}
+            onToggle={(id, enabled) => void toggleStartupChoice(id, enabled)}
+            onUndo={() => void undoStartupChoices()}
+          />
 
           <Card>
-            <h2 className="text-lg font-semibold">Manual guide cards</h2>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="text-lg font-semibold">Manual guide cards</h2>
+              <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
+            </div>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               {report.guides.map((guide) => (
-                <GuidePanel key={guide.id} guide={guide} selected={vendorTabs[guide.id] || guide.selectedVendor || ""} onSelect={(id) => setVendorTabs((current) => ({ ...current, [guide.id]: id }))} />
+                <div key={guide.id} id={guide.id} className="scroll-mt-6">
+                  <GuidePanel guide={guide} selected={vendorTabs[guide.id] || guide.selectedVendor || ""} onSelect={(id) => setVendorTabs((current) => ({ ...current, [guide.id]: id }))} />
+                </div>
               ))}
             </div>
           </Card>
 
           {backups.length > 0 && (
-            <Card>
-              <h2 className="text-lg font-semibold">Backups</h2>
+            <section id="backups" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-lg font-semibold">Backups</h2>
+                <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
+              </div>
               <div className="mt-3 space-y-2">
                 {backups.map((backup) => (
                   <div key={backup.id} className="flex items-center justify-between gap-3 text-sm">
@@ -641,12 +829,12 @@ export default function App() {
                   </div>
                 ))}
               </div>
-            </Card>
+            </section>
           )}
 
           <Card>
             <h2 className="text-lg font-semibold">Done and clean up</h2>
-            <p className="mt-2 text-sm text-zinc-400">Cleanup deletes RodTune-Helper.exe. It keeps the per-PC history key and, unless you check the box below, the Undo backups.</p>
+            <p className="mt-2 text-sm text-zinc-400">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay. Done and Clean Up does the same thing now.</p>
             <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
               <input type="checkbox" checked={deleteBackups} onChange={(event) => setDeleteBackups(event.target.checked)} />
               Also delete the undo backups in Local AppData
@@ -664,7 +852,8 @@ export default function App() {
 function formatStamp(value?: string | null) {
   if (!value) return "none";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  if (Number.isNaN(date.getTime())) return value.replace(/\.$/, "");
+  return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 function Card({ children }: { children: ReactNode }) {
@@ -724,7 +913,9 @@ function demoFixedTitle(fix: string): string {
     CleanCaches: "Shader caches and Temp folders were cleaned",
     AddDefenderExclusions: "Game libraries are excluded from Defender scanning",
     DisableStartupApps: "Selected startup apps were disabled",
-    SetMonitorMaxHz: "Monitors are using their highest refresh rate"
+    SetMonitorMaxHz: "Monitors are using their highest refresh rate",
+    RaiseTdrDelay: "TDR timeout is 8 seconds",
+    DisableFastStartup: "Fast Startup is off"
   };
   return titles[fix] || "This item was fixed in demo";
 }
@@ -739,7 +930,9 @@ function demoFixedMessage(fix: string): string {
     CleanCaches: "Cleaned shader caches and Temp folders.",
     AddDefenderExclusions: "Added Defender exclusions for detected game libraries.",
     DisableStartupApps: "Disabled selected startup apps.",
-    SetMonitorMaxHz: "Set monitors to the highest refresh rate at the current resolution."
+    SetMonitorMaxHz: "Set monitors to the highest refresh rate at the current resolution.",
+    RaiseTdrDelay: "TDR timeout set to 8 seconds. Restart Windows for the change to take effect.",
+    DisableFastStartup: "Fast Startup is off."
   };
   return messages[fix] || "Applied a demo fix.";
 }

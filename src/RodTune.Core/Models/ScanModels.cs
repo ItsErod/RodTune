@@ -24,7 +24,9 @@ public enum FixKind
     DisablePcieAspm,
     DisableNicInterruptModeration,
     DisableNicFlowControl,
-    StopBackgroundHogs
+    StopBackgroundHogs,
+    RaiseTdrDelay,
+    DisableFastStartup
 }
 
 public sealed class ScanReport
@@ -50,6 +52,7 @@ public sealed class ScanReport
     public int HealthScore { get; set; }
     public string HealthGrade { get; set; } = "F";
     public List<string> AppliedFixes { get; set; } = [];
+    public List<string> StartupKeepIds { get; set; } = [];
 }
 
 public sealed class HardwareSnapshot
@@ -170,7 +173,9 @@ public sealed class OverlayProcess
     public string Name { get; set; } = "";
     public string ProcessName { get; set; } = "";
     public string Note { get; set; } = "";
-    public bool SafeToClose { get; set; } = true;
+    public bool SafeToClose { get; set; }
+    public bool CanClose { get; set; }
+    public bool GuideOnly { get; set; }
 }
 
 public sealed class UptimeSnapshot
@@ -190,6 +195,16 @@ public sealed class DisplayStabilitySnapshot
     public string? MostRecentKernelPowerUtc { get; set; }
     public bool Readable { get; set; }
     public int DriverHangCount => TdrCount + NvidiaDriverErrorCount + AmdDriverErrorCount;
+    public List<StabilityEvent> RecentEvents { get; set; } = [];
+}
+
+public sealed class StabilityEvent
+{
+    public string Source { get; set; } = "";
+    public int EventId { get; set; }
+    public string TimeUtc { get; set; } = "";
+    public string Excerpt { get; set; } = "";
+    public bool KernelPower { get; set; }
 }
 
 public sealed class TuneSnapshot
@@ -212,9 +227,46 @@ public sealed class StartupApp
     public string Hive { get; set; } = "HKCU";
     public string RegistryPath { get; set; } = "";
     public string ValueName { get; set; } = "";
+    public string Publisher { get; set; } = "";
+    public string Source { get; set; } = "";
+    public string Kind { get; set; } = "Run";
+    public string ApprovedPath { get; set; } = "";
+    public string ApprovedName { get; set; } = "";
+    public bool Enabled { get; set; } = true;
     public bool IsOffender { get; set; }
     public bool IsProtected { get; set; }
+    public bool Locked { get; set; }
+    public bool KeepByDefault { get; set; }
+    public bool RequiresAdmin { get; set; }
     public bool Selected { get; set; }
+}
+
+public sealed class StartupKeepState
+{
+    public string HistoryKey { get; set; } = "";
+    public List<string> KeepIds { get; set; } = [];
+}
+
+public sealed class StartupSnapshot
+{
+    public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;
+    public List<StartupSnapshotEntry> Entries { get; set; } = [];
+}
+
+public sealed class StartupSnapshotEntry
+{
+    public string Id { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string Hive { get; set; } = "";
+    public string ApprovedPath { get; set; } = "";
+    public string ApprovedName { get; set; } = "";
+    public string? PreviousApprovedBase64 { get; set; }
+    public bool WasEnabled { get; set; }
+    public string TaskName { get; set; } = "";
+    public string StorePackage { get; set; } = "";
+    public string StoreTask { get; set; } = "";
+    public int? PreviousStoreState { get; set; }
 }
 
 public sealed class GameLibrary
@@ -320,6 +372,15 @@ public sealed class StartupBackupEntry
     public string Path { get; set; } = "";
     public string Name { get; set; } = "";
     public string Command { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public string ApprovedPath { get; set; } = "";
+    public string ApprovedName { get; set; } = "";
+    public string? PreviousApprovedBase64 { get; set; }
+    public bool WasEnabled { get; set; } = true;
+    public string TaskName { get; set; } = "";
+    public string StorePackage { get; set; } = "";
+    public string StoreTask { get; set; } = "";
+    public int? PreviousStoreState { get; set; }
 }
 
 public sealed class FixResult

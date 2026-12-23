@@ -33,7 +33,7 @@ Scanning does not need administrator rights. UAC appears only when a fix writes 
 
 ## Safe fixes, backups, and undo
 
-RodTune can enable High Performance power, Game Mode, and HAGS, disable Game DVR and mouse acceleration, clean shader caches and Temp folders, add Defender exclusions for game libraries, and disable selected startup apps.
+RodTune can enable High Performance power, Game Mode, and HAGS, disable Game DVR and mouse acceleration, clean shader caches and Temp folders, add Defender exclusions for game libraries, and disable startup apps you do not keep. Shader caches and Temp folders warn only when the combined size is over 25 GB. Overlay close is limited to dedicated helper processes you tick. Discord and other user apps are never closed.
 
 It never uses registry priority or IFEO hacks, timer-resolution hacks, a global Defender disable, blind MPO disable, or game-file edits. Vanguard and other anti-cheat services are never touched. Cache cleaning never touches Downloads or Documents.
 
@@ -113,9 +113,15 @@ npx wrangler secret put ADMIN_TOKEN
 
 Keep the D1 binding name `DB` in `wrangler.toml`. After the next deploy, history saves to D1 and `/admin` accepts the secret you entered.
 
+## Helper lifetime and updates
+
+The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay. If the helper is gone when you return, the site shows the download button again. Undo still works after you download the helper again.
+
+On startup, and when the site connects, the helper checks the latest ItsErod/RodTune GitHub release. If a newer `RodTune-Helper.exe` is published with a matching `RodTune-Helper.exe.sha256` file, the helper downloads it over HTTPS, verifies the hash, swaps the exe, and relaunches. A failed hash or download leaves the current helper running. Updates wait until no scan or fix is running, and the update check does not keep the idle timer alive.
+
 ## Done and clean up
 
-**Done & Clean Up** tells the helper to quit and delete `RodTune-Helper.exe`. A checkbox chooses whether to keep or delete the undo backup folder. The history key stays on the PC.
+**Done & Clean Up** tells the helper to quit and delete `RodTune-Helper.exe`. A checkbox chooses whether to keep or delete the undo backup folder. The history key, remembered name, keep choices, and undo backups stay unless you choose to delete backups.
 
 ## Demo Mode
 
@@ -143,7 +149,7 @@ Helper on Windows, using .NET SDK 8 or newer. The helper still targets `net8.0` 
 To publish a release from a Windows PC after the helper and web UI are built:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v1.2.0
+.\scripts\build-helper.ps1 -Upload -Tag v1.3.0
 ```
 
 Cloudflare should build `web`, publish `web/dist`, and keep `functions/` plus the D1 binding. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.

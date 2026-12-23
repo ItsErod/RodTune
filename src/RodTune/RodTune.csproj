@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>RodTune</RootNamespace>
+    <AssemblyName>RodTune</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\RodTune.ico</ApplicationIcon>
+    <PublishTrimmed>false</PublishTrimmed>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Description>Portable Windows gaming PC scanner and anti-cheat-safe FPS fixer.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RodTune.Core\RodTune.Core.csproj" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\RodTune.ico" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore
+        run: dotnet restore RodTune.sln
+
+      - name: Build
+        run: dotnet build RodTune.sln -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/RodTune.Tests/RodTune.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish portable exe
+        run: >
+          dotnet publish src/RodTune/RodTune.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:PublishReadyToRun=true
+          -p:DebugType=none
+          -o publish
+
+      - name: Smoke scan
+        shell: pwsh
+        run: |
+          $exe = Join-Path $pwd "publish/RodTune.exe"
+          if (-not (Test-Path $exe)) { throw "RodTune.exe was not published." }
+          & $exe --scan-json (Join-Path $pwd "scan.json")
+          if ($LASTEXITCODE -ne 0) { throw "RodTune scan exited with $LASTEXITCODE" }
+          if (-not (Test-Path "scan.json")) { throw "scan.json was not written." }
+          $report = Get-Content "scan.json" -Raw | ConvertFrom-Json
+          if ($null -eq $report.HealthScore) { throw "Scan report is missing HealthScore." }
+          Write-Host "Scan health score: $($report.HealthScore) ($($report.HealthGrade))"

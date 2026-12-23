@@ -1,0 +1,28 @@
+## .NET
+bin/
+obj/
+[Bb]uild/
+[Dd]ebug/
+[Rr]elease/
+publish/
+artifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.nupkg
+project.lock.json
+project.fragment.lock.json
+
+## App output
+RodTune-portable.zip
+RodTune-Setup.exe
+RodTune.exe
+scan.json
+*.pdb
+
+## OS
+Thumbs.db
+Desktop.ini
+.DS_Store

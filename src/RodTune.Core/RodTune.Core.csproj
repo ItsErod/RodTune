@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>RodTune.Core</RootNamespace>
+    <AssemblyName>RodTune.Core</AssemblyName>
+    <Description>Shared RodTune models, scoring, privacy, and Discord export.</Description>
+  </PropertyGroup>
+</Project>

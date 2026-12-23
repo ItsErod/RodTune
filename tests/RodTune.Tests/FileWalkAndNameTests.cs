@@ -1,3 +1,5 @@
+using Xunit;
+
 using RodTune.Core.Safety;
 
 namespace RodTune.Tests;

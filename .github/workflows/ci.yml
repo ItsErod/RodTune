@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Restore helper
+        run: dotnet restore RodTune.sln
+
+      - name: Build helper
+        run: dotnet build RodTune.sln -c Release --no-restore
+
+      - name: Test helper core
+        run: dotnet test tests/RodTune.Tests/RodTune.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish helper
+        run: >
+          dotnet publish helper/RodTune.Helper.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:PublishReadyToRun=true
+          -p:DebugType=none
+          -o publish
+
+      - name: Smoke helper API
+        shell: pwsh
+        run: |
+          $exe = Join-Path $pwd "publish/RodTune-Helper.exe"
+          if (-not (Test-Path $exe)) { throw "RodTune-Helper.exe was not published." }
+          $proc = Start-Process -FilePath $exe -ArgumentList "--serve","--port","47821","--token","ci-token","--serve-ms","25000","--no-browser","--no-tray" -PassThru
+          $ready = $false
+          for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $ping = Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/ping" -TimeoutSec 2
+              if ($ping.ok) { $ready = $true; break }
+            } catch { }
+          }
+          if (-not $ready) { throw "Helper did not start the local API." }
+          $scan = Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/scan" -Headers @{ "X-RodTune-Token" = "ci-token" } -TimeoutSec 60
+          if ($null -eq $scan.healthScore) { throw "Scan report is missing healthScore." }
+          Write-Host "Scan health score: $($scan.healthScore) ($($scan.healthGrade))"
+          try { Stop-Process -Id $proc.Id -Force } catch { }
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build web UI
+        working-directory: web
+        run: npm run build
+
+      - name: Upload helper artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RodTune-Helper
+          path: publish/RodTune-Helper.exe
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RodTune-web
+          path: web/dist

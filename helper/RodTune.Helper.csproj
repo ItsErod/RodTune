@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>RodTune</RootNamespace>
+    <AssemblyName>RodTune-Helper</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\RodTune.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Description>Quiet local helper for the RodTune web dashboard.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\RodTune.Core\RodTune.Core.csproj" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Assets\RodTune.ico" CopyToOutputDirectory="PreserveNewest" Link="RodTune.ico" />
+  </ItemGroup>
+</Project>

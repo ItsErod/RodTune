@@ -1,0 +1,507 @@
+using System.Globalization;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using RodTune.Core.Analysis;
+using RodTune.Core.Models;
+using RodTune.Core.Safety;
+using RodTune.Native;
+
+namespace RodTune.Services.Scanning;
+
+public sealed class HardwareScanner
+{
+    public ScanReport Scan()
+    {
+        var report = new ScanReport { ScannedAtUtc = DateTimeOffset.UtcNow };
+        ScanCpuAndBoard(report);
+        ScanPower(report);
+        ScanRam(report);
+        ScanGpu(report);
+        ScanMonitors(report);
+        ScanDrives(report);
+        ScanCaches(report);
+        ScanWindows(report);
+        ScanStartup(report);
+        ScanGameLibraries(report);
+        ExtraScanner.Scan(report);
+        ReportAnalyzer.Apply(report);
+        return report;
+    }
+
+    private static void ScanCpuAndBoard(ScanReport report)
+    {
+        foreach (var cpu in Wmi.Query("SELECT Name, NumberOfCores, NumberOfLogicalProcessors FROM Win32_Processor"))
+        {
+            report.Hardware.CpuName = Wmi.String(cpu, "Name") ?? report.Hardware.CpuName;
+            report.Hardware.CpuCores = Wmi.Int(cpu, "NumberOfCores");
+            report.Hardware.CpuThreads = Wmi.Int(cpu, "NumberOfLogicalProcessors");
+            break;
+        }
+
+        report.Hardware.IsRyzen = report.Hardware.CpuName.Contains("Ryzen", StringComparison.OrdinalIgnoreCase);
+        report.Hardware.IsX3D = report.Hardware.CpuName.Contains("X3D", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var board in Wmi.Query("SELECT Manufacturer, Product FROM Win32_BaseBoard"))
+        {
+            var maker = Wmi.String(board, "Manufacturer");
+            var product = Wmi.String(board, "Product");
+            report.Hardware.Motherboard = string.Join(" ", new[] { maker, product }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            break;
+        }
+
+        foreach (var bios in Wmi.Query("SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS"))
+        {
+            report.Hardware.BiosVersion = Wmi.String(bios, "SMBIOSBIOSVersion") ?? "Unknown";
+            var date = Wmi.CimDate(Wmi.String(bios, "ReleaseDate"));
+            report.Hardware.BiosDate = date?.ToString("yyyy-MM-dd") ?? "Unknown";
+            break;
+        }
+
+        report.Hardware.IsDesktop = !HasBattery();
+    }
+
+    private static bool HasBattery()
+    {
+        return Wmi.Query("SELECT DeviceID FROM Win32_Battery").Count > 0;
+    }
+
+    private static void ScanPower(ScanReport report)
+    {
+        var output = ProcessRunner.Run("powercfg", "/getactivescheme");
+        var match = Regex.Match(output, @"([0-9a-fA-F-]{36})\s+\((.+)\)");
+        if (match.Success)
+        {
+            report.Hardware.PowerPlanGuid = match.Groups[1].Value;
+            report.Hardware.PowerPlanName = match.Groups[2].Value.Trim();
+        }
+        else
+        {
+            report.Hardware.PowerPlanName = "Unknown";
+        }
+    }
+
+    private static void ScanRam(ScanReport report)
+    {
+        long total = 0;
+        foreach (var system in Wmi.Query("SELECT TotalPhysicalMemory FROM Win32_ComputerSystem"))
+        {
+            total = Wmi.Long(system, "TotalPhysicalMemory");
+            break;
+        }
+
+        var sticks = Wmi.Query("SELECT Capacity, Speed, ConfiguredClockSpeed, DeviceLocator, SMBIOSMemoryType FROM Win32_PhysicalMemory");
+        var layout = new List<string>();
+        var speeds = new List<int>();
+        var types = new List<int>();
+        foreach (var stick in sticks)
+        {
+            var capacity = Wmi.Long(stick, "Capacity");
+            var configured = Wmi.Int(stick, "ConfiguredClockSpeed");
+            if (configured <= 0)
+            {
+                configured = Wmi.Int(stick, "Speed");
+            }
+
+            speeds.Add(configured);
+            types.Add(Wmi.Int(stick, "SMBIOSMemoryType"));
+            var locator = Wmi.String(stick, "DeviceLocator") ?? "DIMM";
+            layout.Add($"{locator} {capacity / (1024d * 1024d * 1024d):0.#} GB");
+        }
+
+        report.Hardware.TotalRamGb = total > 0
+            ? total / (1024d * 1024d * 1024d)
+            : sticks.Sum(s => Wmi.Long(s, "Capacity")) / (1024d * 1024d * 1024d);
+        report.Hardware.RamStickCount = sticks.Count;
+        report.Hardware.RamLayout = layout.Count == 0 ? "Unknown" : string.Join(", ", layout);
+        report.Hardware.RamConfiguredMhz = speeds.Count == 0 ? 0 : speeds.Min();
+        var typeCode = types.FirstOrDefault(t => t > 0);
+        report.Hardware.RamType = HardwareRules.ClassifyRamType(typeCode, report.Hardware.RamConfiguredMhz);
+        report.Hardware.XmpLikelyOff = HardwareRules.IsXmpLikelyOff(report.Hardware.RamType, report.Hardware.RamConfiguredMhz);
+    }
+
+    private static void ScanGpu(ScanReport report)
+    {
+        var adapters = DxgiProbe.EnumerateAdapters();
+        var discrete = adapters
+            .OrderByDescending(a => a.DedicatedVideoMemory)
+            .FirstOrDefault();
+
+        if (discrete is not null)
+        {
+            report.Hardware.GpuName = discrete.Description;
+            report.Hardware.GpuVramMib = (int)Math.Round(discrete.DedicatedVideoMemory / (1024d * 1024d));
+            report.Hardware.GpuVramGb = HardwareRules.RoundVramGb(discrete.DedicatedVideoMemory / (1024d * 1024d * 1024d));
+        }
+
+        foreach (var gpu in Wmi.Query("SELECT Name, AdapterRAM, DriverVersion, DriverDate FROM Win32_VideoController"))
+        {
+            var name = Wmi.String(gpu, "Name") ?? "";
+            if (name.Contains("Microsoft Basic", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (DisplayProbe.LooksLikeIntegratedGpu(name))
+            {
+                report.Hardware.HasIntegratedGpu = true;
+            }
+            else
+            {
+                report.Hardware.HasDiscreteGpu = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(report.Hardware.GpuName) || report.Hardware.GpuName == "Unknown GPU")
+            {
+                report.Hardware.GpuName = name;
+            }
+
+            if (report.Hardware.GpuVramGb < 0.5)
+            {
+                var ram = ReadGpuMemoryFromRegistry();
+                if (ram <= 0)
+                {
+                    ram = Wmi.Long(gpu, "AdapterRAM");
+                }
+
+                if (ram > 0)
+                {
+                    report.Hardware.GpuVramMib = (int)Math.Round(ram / (1024d * 1024d));
+                    report.Hardware.GpuVramGb = HardwareRules.RoundVramGb(ram / (1024d * 1024d * 1024d));
+                }
+            }
+
+            report.Hardware.GpuDriverVersion = Wmi.String(gpu, "DriverVersion") ?? "Unknown";
+            var driverDate = Wmi.CimDate(Wmi.String(gpu, "DriverDate"));
+            report.Hardware.GpuDriverDate = driverDate?.ToString("yyyy-MM-dd") ?? "Unknown";
+            report.Hardware.GpuDriverLooksOld = HardwareRules.DriverLooksOld(driverDate, DateTime.UtcNow);
+            break;
+        }
+
+        DetectResizableBar(report);
+    }
+
+    private static long ReadGpuMemoryFromRegistry()
+    {
+        const string classPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        foreach (var sub in RegistryReader.GetSubKeyNames(RegistryHive.LocalMachine, classPath))
+        {
+            if (!int.TryParse(sub, out _))
+            {
+                continue;
+            }
+
+            var value = RegistryReader.GetValue(RegistryHive.LocalMachine, $@"{classPath}\{sub}", "HardwareInformation.qwMemorySize");
+            if (value is long l && l > 0)
+            {
+                return l;
+            }
+
+            if (value is byte[] bytes && bytes.Length >= 8)
+            {
+                return BitConverter.ToInt64(bytes, 0);
+            }
+        }
+
+        return 0;
+    }
+
+    private static void DetectResizableBar(ScanReport report)
+    {
+        var smi = ProcessRunner.Run("nvidia-smi", "-q");
+        if (!string.IsNullOrWhiteSpace(smi))
+        {
+            var match = Regex.Match(smi, @"Resizable BAR\s*:\s*(\w+)", RegexOptions.IgnoreCase);
+            if (match.Success)
+            {
+                var enabled = match.Groups[1].Value.StartsWith("Y", StringComparison.OrdinalIgnoreCase) ||
+                              match.Groups[1].Value.Equals("Enabled", StringComparison.OrdinalIgnoreCase);
+                report.Hardware.ResizableBarStatus = enabled ? "Enabled" : "Disabled";
+                report.Hardware.ResizableBarDisabled = !enabled;
+                return;
+            }
+
+            var bar1Mib = HardwareRules.ParseBar1TotalMib(smi);
+            var classified = bar1Mib is null ? null : HardwareRules.ClassifyReBarFromBar1Mib(bar1Mib.Value, report.Hardware.GpuVramMib);
+            if (classified is not null)
+            {
+                report.Hardware.ResizableBarStatus = classified.Value ? "Enabled" : "Disabled";
+                report.Hardware.ResizableBarDisabled = !classified.Value;
+                return;
+            }
+        }
+
+        const string classPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        foreach (var sub in RegistryReader.GetSubKeyNames(RegistryHive.LocalMachine, classPath))
+        {
+            var path = $@"{classPath}\{sub}";
+            foreach (var name in new[] { "RMEnableReBAR", "KMD_EnableReBar", "EnableResizableBar" })
+            {
+                var value = RegistryReader.GetDword(RegistryHive.LocalMachine, path, name);
+                if (value is null)
+                {
+                    continue;
+                }
+
+                var enabled = value.Value != 0;
+                report.Hardware.ResizableBarStatus = enabled ? "Enabled" : "Disabled";
+                report.Hardware.ResizableBarDisabled = !enabled;
+                return;
+            }
+        }
+
+        report.Hardware.ResizableBarStatus = "Unknown";
+        report.Hardware.ResizableBarDisabled = false;
+    }
+
+    private static void ScanMonitors(ScanReport report)
+    {
+        report.Hardware.Monitors = DisplayProbe.Scan();
+        foreach (var monitor in report.Hardware.Monitors)
+        {
+            monitor.ConnectedToIntegratedGpu = monitor.ConnectedToIntegratedGpu && report.Hardware.HasDiscreteGpu;
+        }
+    }
+
+    private static int MarshalSize<T>() => System.Runtime.InteropServices.Marshal.SizeOf<T>();
+
+    private static void ScanDrives(ScanReport report)
+    {
+        var system = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                {
+                    continue;
+                }
+
+                var total = drive.TotalSize / (1024d * 1024d * 1024d);
+                var free = drive.AvailableFreeSpace / (1024d * 1024d * 1024d);
+                var percent = drive.TotalSize == 0 ? 0 : drive.AvailableFreeSpace * 100d / drive.TotalSize;
+                report.Hardware.Drives.Add(new DriveInfoSnapshot
+                {
+                    Letter = drive.Name.TrimEnd('\\'),
+                    Label = string.IsNullOrWhiteSpace(drive.VolumeLabel) ? "Local Disk" : drive.VolumeLabel,
+                    Kind = drive.DriveFormat,
+                    TotalGb = total,
+                    FreeGb = free,
+                    FreePercent = percent,
+                    IsSystemDrive = drive.Name.StartsWith(system, StringComparison.OrdinalIgnoreCase)
+                });
+            }
+            catch
+            {
+                // Skip drives that disappear mid-scan.
+            }
+        }
+    }
+
+    private static void ScanCaches(ScanReport report)
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var nvidia = FolderSize.FirstExisting(
+            Path.Combine(local, "NVIDIA", "DXCache"),
+            Path.Combine(local, "NVIDIA", "GLCache"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "NVIDIA Corporation", "NV_Cache"));
+        var amd = FolderSize.FirstExisting(
+            Path.Combine(local, "AMD", "DxCache"),
+            Path.Combine(local, "AMD", "DxcCache"),
+            Path.Combine(local, "AMD", "GLCache"));
+
+        report.Hardware.Caches.NvidiaDxCacheBytes = FolderSize.Measure(Path.Combine(local, "NVIDIA", "DXCache"))
+            + FolderSize.Measure(Path.Combine(local, "NVIDIA", "GLCache"));
+        report.Hardware.Caches.AmdDxCacheBytes = FolderSize.Measure(Path.Combine(local, "AMD", "DxCache"))
+            + FolderSize.Measure(Path.Combine(local, "AMD", "DxcCache"));
+        report.Hardware.Caches.UserTempBytes = FolderSize.Measure(Path.GetTempPath());
+        report.Hardware.Caches.WindowsTempBytes = FolderSize.Measure(@"C:\Windows\Temp");
+        _ = nvidia;
+        _ = amd;
+    }
+
+    private static void ScanWindows(ScanReport report)
+    {
+        var gameMode = RegistryReader.GetDword(RegistryHive.CurrentUser, @"Software\Microsoft\GameBar", "AutoGameModeEnabled")
+                       ?? RegistryReader.GetDword(RegistryHive.CurrentUser, @"Software\Microsoft\GameBar", "AllowAutoGameMode");
+        report.Windows.GameModeEnabled = gameMode is null ? true : gameMode.Value != 0;
+
+        var hags = RegistryReader.GetDword(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode");
+        report.Windows.HagsEnabled = hags is null ? null : hags.Value == 2;
+
+        var dvr = RegistryReader.GetDword(RegistryHive.CurrentUser, @"System\GameConfigStore", "GameDVR_Enabled");
+        var capture = RegistryReader.GetDword(RegistryHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled");
+        report.Windows.GameDvrEnabled = (dvr ?? 0) != 0 || (capture ?? 0) != 0;
+
+        var mouseSpeed = RegistryReader.GetString(RegistryHive.CurrentUser, @"Control Panel\Mouse", "MouseSpeed");
+        var accel = mouseSpeed is not null && mouseSpeed != "0";
+        var mouse = new int[3];
+        if (NativeMethods.SystemParametersInfo(NativeMethods.SpiGetMouse, 0, mouse, 0))
+        {
+            accel = mouse[2] != 0;
+        }
+
+        report.Windows.MouseAccelerationEnabled = accel;
+        ReadDefenderExclusions(report);
+    }
+
+    private static void ReadDefenderExclusions(ScanReport report)
+    {
+        const string path = @"SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths";
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(path);
+            if (key is null)
+            {
+                report.Windows.DefenderExclusionsReadable = false;
+                return;
+            }
+
+            report.Windows.DefenderExclusionsReadable = true;
+            report.Windows.DefenderExclusions = key.GetValueNames().Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+        }
+        catch
+        {
+            report.Windows.DefenderExclusionsReadable = false;
+        }
+    }
+
+    private static void ScanStartup(ScanReport report)
+    {
+        AddRunKey(report, RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run");
+        AddRunKey(report, RegistryHive.LocalMachine, "HKLM", @"Software\Microsoft\Windows\CurrentVersion\Run");
+
+        var startupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        if (Directory.Exists(startupFolder))
+        {
+            foreach (var file in Directory.EnumerateFiles(startupFolder))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                report.StartupApps.Add(new StartupApp
+                {
+                    Id = "folder:" + name,
+                    DisplayName = name,
+                    Command = file,
+                    Location = "Startup folder",
+                    Hive = "Folder",
+                    RegistryPath = startupFolder,
+                    ValueName = Path.GetFileName(file),
+                    IsProtected = AntiCheatGuard.IsProtected(name + " " + file)
+                });
+            }
+        }
+    }
+
+    private static void AddRunKey(ScanReport report, RegistryHive hive, string hiveName, string path)
+    {
+        foreach (var (name, value) in RegistryReader.GetValues(hive, path))
+        {
+            report.StartupApps.Add(new StartupApp
+            {
+                Id = $"{hiveName}:{name}",
+                DisplayName = name,
+                Command = value,
+                Location = $"{hiveName} Run",
+                Hive = hiveName,
+                RegistryPath = path,
+                ValueName = name,
+                IsProtected = AntiCheatGuard.IsProtected(name + " " + value)
+            });
+        }
+    }
+
+    private static void ScanGameLibraries(ScanReport report)
+    {
+        var found = new List<GameLibrary>();
+        AddSteamLibraries(found);
+        AddIfExists(found, "Epic Games", @"C:\Program Files\Epic Games");
+        AddIfExists(found, "Epic Games", @"C:\Program Files (x86)\Epic Games");
+        AddIfExists(found, "Riot Games", @"C:\Riot Games");
+        AddIfExists(found, "Battlestate Games", @"C:\Battlestate Games");
+        AddIfExists(found, "Battlestate Games", @"C:\Program Files\Battlestate Games");
+        AddIfExists(found, "Battle.net", @"C:\Program Files (x86)\Battle.net");
+        AddIfExists(found, "Battle.net", @"C:\Program Files\Battle.net");
+        AddIfExists(found, "EA", @"C:\Program Files\EA Games");
+        AddIfExists(found, "EA", @"C:\Program Files\Electronic Arts");
+        AddIfExists(found, "Ubisoft", @"C:\Program Files (x86)\Ubisoft");
+        AddIfExists(found, "Ubisoft", @"C:\Program Files\Ubisoft");
+        AddIfExists(found, "Xbox", @"C:\XboxGames");
+
+        foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
+        {
+            AddIfExists(found, "Steam", Path.Combine(drive.Name, "SteamLibrary", "steamapps"));
+            AddIfExists(found, "Epic Games", Path.Combine(drive.Name, "Epic Games"));
+            AddIfExists(found, "Riot Games", Path.Combine(drive.Name, "Riot Games"));
+            AddIfExists(found, "Xbox", Path.Combine(drive.Name, "XboxGames"));
+        }
+
+        foreach (var lib in found)
+        {
+            lib.ExcludedFromDefender = report.Windows.DefenderExclusions.Any(ex =>
+                PathsOverlap(ex, lib.Path));
+        }
+
+        report.GameLibraries = found
+            .GroupBy(l => l.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+    }
+
+    private static void AddSteamLibraries(List<GameLibrary> found)
+    {
+        var steamPath = RegistryReader.GetString(RegistryHive.CurrentUser, @"Software\Valve\Steam", "SteamPath");
+        if (string.IsNullOrWhiteSpace(steamPath))
+        {
+            steamPath = @"C:\Program Files (x86)\Steam";
+        }
+
+        steamPath = steamPath.Replace('/', '\\');
+        AddIfExists(found, "Steam", Path.Combine(steamPath, "steamapps"));
+
+        var vdf = Path.Combine(steamPath, "steamapps", "libraryfolders.vdf");
+        if (!File.Exists(vdf))
+        {
+            return;
+        }
+
+        try
+        {
+            var text = File.ReadAllText(vdf);
+            foreach (Match match in Regex.Matches(text, "\"path\"\\s+\"([^\"]+)\""))
+            {
+                var lib = match.Groups[1].Value.Replace(@"\\", @"\");
+                AddIfExists(found, "Steam", Path.Combine(lib, "steamapps"));
+            }
+        }
+        catch
+        {
+            // Steam library file is optional.
+        }
+    }
+
+    private static void AddIfExists(List<GameLibrary> found, string vendor, string path)
+    {
+        if (Directory.Exists(path))
+        {
+            found.Add(new GameLibrary { Vendor = vendor, Path = path });
+        }
+    }
+
+    private static bool PathsOverlap(string exclusion, string library)
+    {
+        try
+        {
+            var a = Path.GetFullPath(exclusion).TrimEnd('\\') + "\\";
+            var b = Path.GetFullPath(library).TrimEnd('\\') + "\\";
+            return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) ||
+                   b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return exclusion.Contains(library, StringComparison.OrdinalIgnoreCase) ||
+                   library.Contains(exclusion, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}

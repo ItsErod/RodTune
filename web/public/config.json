@@ -1,0 +1,5 @@
+{
+  "autoSendReport": true,
+  "reportEndpoint": "/api/report",
+  "helperDownloadUrl": "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe"
+}

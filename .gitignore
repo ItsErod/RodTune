@@ -1,0 +1,26 @@
+## .NET
+bin/
+obj/
+[Bb]uild/
+publish/
+artifacts/
+*.user
+*.suo
+.vs/
+*.nupkg
+
+## Node
+node_modules/
+web/dist/
+web/node_modules/
+
+## App output
+RodTune-Helper.exe
+RodTune-web.zip
+scan.json
+*.pdb
+
+## OS
+Thumbs.db
+Desktop.ini
+.DS_Store

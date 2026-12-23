@@ -1,0 +1,308 @@
+namespace RodTune.Core.Models;
+
+public enum FindingSeverity
+{
+    Good = 0,
+    Info = 1,
+    Warning = 2,
+    ActionNeeded = 3
+}
+
+public enum FixKind
+{
+    None = 0,
+    EnableHighPerformancePowerPlan,
+    EnableGameMode,
+    EnableHags,
+    DisableGameDvr,
+    DisableMouseAcceleration,
+    CleanCaches,
+    AddDefenderExclusions,
+    DisableStartupApps,
+    SetMonitorMaxHz,
+    DisableEthernetPowerSaving
+}
+
+public sealed class ScanReport
+{
+    public DateTimeOffset ScannedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public HardwareSnapshot Hardware { get; set; } = new();
+    public WindowsGamingSnapshot Windows { get; set; } = new();
+    public List<Finding> Findings { get; set; } = [];
+    public List<GuideCard> Guides { get; set; } = [];
+    public List<StartupApp> StartupApps { get; set; } = [];
+    public List<GameLibrary> GameLibraries { get; set; } = [];
+    public List<DetectedGame> DetectedGames { get; set; } = [];
+    public List<GameTip> GameTips { get; set; } = [];
+    public ThermalSnapshot Thermals { get; set; } = new();
+    public NetworkSnapshot Network { get; set; } = new();
+    public PcieSnapshot Pcie { get; set; } = new();
+    public List<OverlayProcess> Overlays { get; set; } = [];
+    public UptimeSnapshot Uptime { get; set; } = new();
+    public string BiosVendor { get; set; } = "generic";
+    public DisplayStabilitySnapshot DisplayStability { get; set; } = new();
+    public int HealthScore { get; set; }
+    public string HealthGrade { get; set; } = "F";
+    public List<string> AppliedFixes { get; set; } = [];
+}
+
+public sealed class HardwareSnapshot
+{
+    public string CpuName { get; set; } = "Unknown CPU";
+    public int CpuCores { get; set; }
+    public int CpuThreads { get; set; }
+    public bool IsRyzen { get; set; }
+    public bool IsX3D { get; set; }
+    public string Motherboard { get; set; } = "Unknown motherboard";
+    public string BiosVersion { get; set; } = "Unknown";
+    public string BiosDate { get; set; } = "Unknown";
+    public string PowerPlanName { get; set; } = "Unknown";
+    public string PowerPlanGuid { get; set; } = "";
+    public bool IsDesktop { get; set; } = true;
+    public double TotalRamGb { get; set; }
+    public int RamStickCount { get; set; }
+    public string RamLayout { get; set; } = "Unknown";
+    public int RamConfiguredMhz { get; set; }
+    public string RamType { get; set; } = "Unknown";
+    public bool XmpLikelyOff { get; set; }
+    public string GpuName { get; set; } = "Unknown GPU";
+    public double GpuVramGb { get; set; }
+    public int GpuVramMib { get; set; }
+    public string GpuDriverVersion { get; set; } = "Unknown";
+    public string GpuDriverDate { get; set; } = "Unknown";
+    public bool GpuDriverLooksOld { get; set; }
+    public string ResizableBarStatus { get; set; } = "Unknown";
+    public bool ResizableBarDisabled { get; set; }
+    public bool HasDiscreteGpu { get; set; }
+    public bool HasIntegratedGpu { get; set; }
+    public List<MonitorInfo> Monitors { get; set; } = [];
+    public List<DriveInfoSnapshot> Drives { get; set; } = [];
+    public CacheSnapshot Caches { get; set; } = new();
+}
+
+public sealed class MonitorInfo
+{
+    public string Name { get; set; } = "Display";
+    public string DeviceName { get; set; } = "";
+    public string AdapterName { get; set; } = "";
+    public bool IsPrimary { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int CurrentHz { get; set; }
+    public int MaxHz { get; set; }
+    public bool StuckBelowMax { get; set; }
+    public bool ConnectedToIntegratedGpu { get; set; }
+}
+
+public sealed class DriveInfoSnapshot
+{
+    public string Letter { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Kind { get; set; } = "Fixed";
+    public double TotalGb { get; set; }
+    public double FreeGb { get; set; }
+    public double FreePercent { get; set; }
+    public bool LowFreeSpace { get; set; }
+    public bool IsSystemDrive { get; set; }
+    public string MediaType { get; set; } = "Unknown";
+}
+
+public sealed class CacheSnapshot
+{
+    public long NvidiaDxCacheBytes { get; set; }
+    public long AmdDxCacheBytes { get; set; }
+    public long UserTempBytes { get; set; }
+    public long WindowsTempBytes { get; set; }
+    public long TotalBytes => NvidiaDxCacheBytes + AmdDxCacheBytes + UserTempBytes + WindowsTempBytes;
+}
+
+public sealed class WindowsGamingSnapshot
+{
+    public bool? GameModeEnabled { get; set; }
+    public bool? HagsEnabled { get; set; }
+    public bool GameDvrEnabled { get; set; }
+    public bool MouseAccelerationEnabled { get; set; }
+    public bool? VrrEnabled { get; set; }
+    public bool DefenderExclusionsReadable { get; set; }
+    public List<string> DefenderExclusions { get; set; } = [];
+}
+
+public sealed class Finding
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Detail { get; set; } = "";
+    public FindingSeverity Severity { get; set; }
+    public FixKind Fix { get; set; }
+    public bool RequiresAdmin { get; set; }
+    public bool RequiresReboot { get; set; }
+    public string Category { get; set; } = "General";
+}
+
+public sealed class GuideCard
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Body { get; set; } = "";
+    public string SelectedVendor { get; set; } = "";
+    public List<BiosVendorGuide> Vendors { get; set; } = [];
+}
+
+public sealed class BiosVendorGuide
+{
+    public string Id { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Body { get; set; } = "";
+}
+
+public sealed class OverlayProcess
+{
+    public string Name { get; set; } = "";
+    public string ProcessName { get; set; } = "";
+    public string Note { get; set; } = "";
+    public bool SafeToClose { get; set; } = true;
+}
+
+public sealed class UptimeSnapshot
+{
+    public double Hours { get; set; }
+    public bool NeedsRestart { get; set; }
+}
+
+public sealed class DisplayStabilitySnapshot
+{
+    public int TdrCount { get; set; }
+    public int NvidiaDriverErrorCount { get; set; }
+    public int AmdDriverErrorCount { get; set; }
+    public int KernelPowerCount { get; set; }
+    public string? MostRecentUtc { get; set; }
+    public bool Readable { get; set; }
+    public int DriverHangCount => TdrCount + NvidiaDriverErrorCount + AmdDriverErrorCount;
+}
+
+public sealed class StartupApp
+{
+    public string Id { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string Command { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string Hive { get; set; } = "HKCU";
+    public string RegistryPath { get; set; } = "";
+    public string ValueName { get; set; } = "";
+    public bool IsOffender { get; set; }
+    public bool IsProtected { get; set; }
+    public bool Selected { get; set; }
+}
+
+public sealed class GameLibrary
+{
+    public string Vendor { get; set; } = "";
+    public string Path { get; set; } = "";
+    public bool ExcludedFromDefender { get; set; }
+}
+
+public sealed class BackupRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string FixId { get; set; } = "";
+    public string Description { get; set; } = "";
+    public bool RequiresAdmin { get; set; }
+    public bool Irreversible { get; set; }
+    public string? PreviousPowerPlanGuid { get; set; }
+    public List<RegistryBackupEntry> Registry { get; set; } = [];
+    public List<StartupBackupEntry> Startup { get; set; } = [];
+    public List<string> DefenderExclusionsAdded { get; set; } = [];
+    public List<DisplayModeBackup> DisplayModes { get; set; } = [];
+    public List<NicPropertyBackup> NicProperties { get; set; } = [];
+    public List<string> Notes { get; set; } = [];
+}
+
+public sealed class DisplayModeBackup
+{
+    public string DeviceName { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int BitsPerPel { get; set; }
+    public int Frequency { get; set; }
+    public int PositionX { get; set; }
+    public int PositionY { get; set; }
+}
+
+public sealed class NicPropertyBackup
+{
+    public string AdapterName { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string DisplayValue { get; set; } = "";
+}
+
+public sealed class DetectedGame
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string DriveLetter { get; set; } = "";
+    public string MediaType { get; set; } = "Unknown";
+    public bool OnHdd { get; set; }
+}
+
+public sealed class GameTip
+{
+    public string GameId { get; set; } = "";
+    public string GameName { get; set; } = "";
+    public List<string> Tips { get; set; } = [];
+}
+
+public sealed class ThermalSnapshot
+{
+    public double? GpuCelsius { get; set; }
+    public double? CpuCelsius { get; set; }
+    public string GpuSource { get; set; } = "N/A";
+    public string CpuSource { get; set; } = "N/A";
+}
+
+public sealed class NetworkSnapshot
+{
+    public string AdapterName { get; set; } = "Unknown";
+    public string AdapterType { get; set; } = "Unknown";
+    public string LinkSpeed { get; set; } = "Unknown";
+    public List<string> DnsServers { get; set; } = [];
+    public string DnsLabel { get; set; } = "Unknown";
+    public bool EnergyEfficientEthernetEnabled { get; set; }
+    public string EnergyEfficientEthernetAdapter { get; set; } = "";
+    public bool RealtekGaming25GbE { get; set; }
+}
+
+public sealed class PcieSnapshot
+{
+    public int? CurrentGeneration { get; set; }
+    public int? MaxGeneration { get; set; }
+    public int? CurrentWidth { get; set; }
+    public int? MaxWidth { get; set; }
+    public bool BelowMaxLink { get; set; }
+}
+
+public sealed class RegistryBackupEntry
+{
+    public string Hive { get; set; } = "HKCU";
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "DWord";
+    public bool Existed { get; set; }
+    public string? Value { get; set; }
+}
+
+public sealed class StartupBackupEntry
+{
+    public string Hive { get; set; } = "HKCU";
+    public string Path { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Command { get; set; } = "";
+}
+
+public sealed class FixResult
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = "";
+    public string? BackupId { get; set; }
+    public bool RequiresReboot { get; set; }
+}

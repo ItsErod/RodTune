@@ -153,6 +153,11 @@ internal sealed class WindowsStartupBackend : IStartupBackend
         foreach (var file in Directory.EnumerateFiles(folder))
         {
             var fileName = Path.GetFileName(file);
+            if (fileName.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || fileName.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             var approved = ReadApprovedBytes(hiveName == "HKLM" ? RegistryHive.LocalMachine : RegistryHive.CurrentUser, StartupApproved.StartupFolderPath, fileName);
             apps.Add(new StartupApp
             {

@@ -583,6 +583,7 @@ public static class ReportAnalyzer
             report.Findings.Add(new Finding
             {
                 Id = "display-stability",
+                ScoreWeight = CrashAgeWeight.Weight(4, stability.MostRecentHangUtc, DateTimeOffset.UtcNow),
                 Title = "Display driver hangs showed up in the last 14 days",
                 Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Most recent hang: {hangRecent}. Likely causes: GPU overclock or undervolt too aggressive, outdated or corrupted driver, MPO or mixed refresh on multiple monitors, Discord or Chrome hardware acceleration on a second monitor, or a PSU or cable problem.",
                 Severity = FindingSeverity.Warning,
@@ -600,6 +601,7 @@ public static class ReportAnalyzer
             report.Findings.Add(new Finding
             {
                 Id = "kernel-power",
+                ScoreWeight = CrashAgeWeight.Weight(4, stability.MostRecentKernelPowerUtc, DateTimeOffset.UtcNow),
                 Title = "Windows recorded an unexpected restart",
                 Detail = $"Kernel-Power event 41 showed up {stability.KernelPowerCount} time(s) in the last 14 days. Most recent: {powerRecent}. This is an unexpected restart or hard freeze, not a display driver hang. Likely causes: CPU or GPU overclock, Curve Optimizer or undervolt too aggressive, EXPO or XMP RAM instability, PSU, overheating, or a forced power-off. RodTune will not change overclocks, Curve Optimizer, or BIOS settings. Try a milder CO like -15 or reset your GPU OC to test.",
                 Severity = FindingSeverity.Warning,

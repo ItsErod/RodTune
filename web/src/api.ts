@@ -146,6 +146,13 @@ export function toggleStartup(target: HelperTarget, id: string, enabled: boolean
   });
 }
 
+export function saveOverlayKeep(target: HelperTarget, keepNames: string[]) {
+  return helperFetch<{ ok: boolean }>(target, "/api/overlays/keep", {
+    method: "POST",
+    body: JSON.stringify({ keepNames })
+  });
+}
+
 export function closeOverlayHelpers(target: HelperTarget, processNames: string[]) {
   return helperFetch<{ success: boolean; message: string }>(target, "/api/overlays/close", {
     method: "POST",

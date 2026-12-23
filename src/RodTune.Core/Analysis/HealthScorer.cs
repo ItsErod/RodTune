@@ -12,6 +12,11 @@ public static class HealthScorer
         var biosDeduction = 0;
         foreach (var finding in findings)
         {
+            if (finding.ScoreExempt)
+            {
+                continue;
+            }
+
             var weight = finding.ScoreWeight > 0
                 ? finding.ScoreWeight
                 : finding.Severity switch

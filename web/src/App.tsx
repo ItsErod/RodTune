@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   applyAll,
   applyFix,
-  applyStartupKeep,
   checkGpuDriver,
   checkHelperUpdate,
   closeOverlayHelpers,
@@ -25,7 +24,7 @@ import {
   saveHelperName,
   saveHistoryScan,
   scanPc,
-  saveStartupKeep,
+  saveOverlayKeep,
   sendReport,
   toggleStartup,
   undoBackup,
@@ -109,7 +108,6 @@ export default function App() {
   const [biosTopic, setBiosTopic] = useState<string | null>(null);
   const [biosBrand, setBiosBrand] = useState("generic");
   const [discordUserId, setDiscordUserId] = useState("");
-  const [keepStartup, setKeepStartup] = useState<string[]>([]);
   const [closeOverlays, setCloseOverlays] = useState<string[]>([]);
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [deleteBackups, setDeleteBackups] = useState(false);
@@ -326,7 +324,6 @@ export default function App() {
       setScanProgress("finishing");
       await new Promise((resolve) => setTimeout(resolve, 700));
       setReport(next);
-      setKeepStartup(next.startupKeepIds?.length ? next.startupKeepIds : next.startupApps.filter((app) => app.keepByDefault || app.locked).map((app) => app.id));
       setCloseOverlays([]);
       setTipsOpen((next.gameTips?.length ?? 0) > 0);
       setBackups(await listBackups(active));
@@ -401,7 +398,6 @@ export default function App() {
     setDisplayName("Demo Friend");
     setNameSource("Discord");
     setHistoryScans(structuredClone(demoHistory));
-    setKeepStartup(next.startupApps.filter((app) => app.keepByDefault || app.locked).map((app) => app.id));
     setCloseOverlays([]);
     setTipsOpen(true);
     setView("dashboard");
@@ -546,52 +542,55 @@ export default function App() {
     }
   }
 
-  async function applyStartupChoices() {
-    if (!report) return;
-    setBusy(true);
-    try {
-      if (demoMode) {
-        const disabled = report.startupApps.filter((app) => !app.locked && !keepStartup.includes(app.id) && app.enabled !== false);
-        const next = structuredClone(report);
-        next.startupApps = next.startupApps.map((app) => disabled.some((item) => item.id === app.id) ? { ...app, enabled: false } : app);
-        next.appliedFixes = [...next.appliedFixes, `Disabled ${disabled.length} startup app(s): ${disabled.map((app) => app.displayName).join(", ")}.`];
-        setReport(next);
-        setStatus(next.appliedFixes[next.appliedFixes.length - 1]);
-        return;
-      }
-      if (!target) return;
-      const result = await applyStartupKeep(target, keepStartup);
-      setStatus(result.message);
-      await runScan(target, false);
-    } catch (error) {
-      helperActionFailed(error, "Could not apply startup choices.");
-    } finally {
-      setBusy(false);
+  async function toggleStartupGroup(ids: string[], enabled: boolean): Promise<{ ok: boolean; message?: string }> {
+    if (!report) return { ok: false, message: "Run a scan first." };
+    const idSet = new Set(ids);
+    if (demoMode) {
+      setReport({ ...report, startupApps: report.startupApps.map((app) => idSet.has(app.id) ? { ...app, enabled } : app) });
+      return { ok: true };
     }
+    if (!target) return { ok: false, message: "RodTune Helper is not connected." };
+    let failure = "";
+    for (const id of ids) {
+      try {
+        const result = await toggleStartup(target, id, enabled);
+        if (!result.success) failure = result.message || "Windows did not keep the change.";
+      } catch (error) {
+        failure = error instanceof Error ? error.message : "Could not change that startup app.";
+      }
+    }
+    try {
+      const next = await scanPc(target);
+      setReport(next);
+    } catch {
+      // Keep showing the last report if the refresh fails.
+    }
+    return failure ? { ok: false, message: failure } : { ok: true };
   }
 
-  async function toggleStartupChoice(id: string, enabled: boolean) {
-    if (demoMode && report) {
-      setReport({ ...report, startupApps: report.startupApps.map((app) => app.id === id ? { ...app, enabled } : app) });
+  async function changeOverlayKeep(processName: string, kept: boolean) {
+    if (!report) return;
+    const current = new Set((report.overlays ?? []).filter((o) => o.kept).map((o) => o.processName));
+    if (kept) current.add(processName); else current.delete(processName);
+    const names = [...current];
+    if (demoMode) {
+      setReport({ ...report, overlays: (report.overlays ?? []).map((o) => ({ ...o, kept: current.has(o.processName) })) });
       return;
     }
     if (!target) return;
-    setBusy(true);
     try {
-      const result = await toggleStartup(target, id, enabled);
-      setStatus(result.message);
-      await runScan(target, false);
+      await saveOverlayKeep(target, names);
+      const next = await scanPc(target);
+      setReport(next);
     } catch (error) {
-      helperActionFailed(error, "Could not change that startup app.");
-    } finally {
-      setBusy(false);
+      helperActionFailed(error, "Could not save that choice.");
     }
   }
 
   async function undoStartupChoices() {
     if (demoMode) {
       setReport(structuredClone(demoReport));
-      setStatus("Demo startup choices restored.");
+      setStatus("Demo startup changes undone.");
       return;
     }
     if (!target) return;
@@ -601,7 +600,7 @@ export default function App() {
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
-      helperActionFailed(error, "Could not undo the last startup apply.");
+      helperActionFailed(error, "Could not undo the last startup change.");
     } finally {
       setBusy(false);
     }
@@ -976,6 +975,7 @@ export default function App() {
               busy={busy}
               onCloseChange={setCloseOverlays}
               onClose={() => void closeTickedOverlays()}
+              onKeepChange={(name, kept) => void changeOverlayKeep(name, kept)}
             />
           )}
 
@@ -1000,14 +1000,8 @@ export default function App() {
 
           <StartupPanel
             apps={report.startupApps}
-            keepIds={keepStartup}
             busy={busy}
-            onKeepChange={(ids) => {
-              setKeepStartup(ids);
-              if (target) void saveStartupKeep(target, ids).catch(() => undefined);
-            }}
-            onApply={() => void applyStartupChoices()}
-            onToggle={(id, enabled) => void toggleStartupChoice(id, enabled)}
+            onToggle={toggleStartupGroup}
             onUndo={() => void undoStartupChoices()}
           />
 

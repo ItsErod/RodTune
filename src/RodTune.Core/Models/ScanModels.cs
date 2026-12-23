@@ -55,6 +55,7 @@ public sealed class ScanReport
     public string HealthGrade { get; set; } = "F";
     public List<string> AppliedFixes { get; set; } = [];
     public List<string> StartupKeepIds { get; set; } = [];
+    public List<string> OverlayKeepNames { get; set; } = [];
 }
 
 public sealed class HardwareSnapshot
@@ -166,6 +167,8 @@ public sealed class Finding
     public bool RequiresReboot { get; set; }
     public string Category { get; set; } = "General";
     public int ScoreWeight { get; set; }
+    /// <summary>Set when the finding should not cost any points, for example kept apps or crash history that faded out.</summary>
+    public bool ScoreExempt { get; set; }
     public bool BiosOnly { get; set; }
 }
 
@@ -193,6 +196,8 @@ public sealed class OverlayProcess
     public bool SafeToClose { get; set; }
     public bool CanClose { get; set; }
     public bool GuideOnly { get; set; }
+    /// <summary>The user marked this overlay or companion app as "I use this, keep it".</summary>
+    public bool Kept { get; set; }
 }
 
 public sealed class UptimeSnapshot

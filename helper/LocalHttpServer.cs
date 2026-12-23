@@ -171,7 +171,8 @@ internal sealed class LocalHttpServer : IDisposable
                         historyKey = _history.GetOrCreateKey(),
                         detectedName = detected.Name,
                         nameSource = detected.Source,
-                        savedName = _history.LoadSavedName()
+                        savedName = _history.LoadSavedName(),
+                        discordUserId = NameDetector.LastDiscordUserId
                     }, origin, request);
                     return;
                 }
@@ -181,6 +182,13 @@ internal sealed class LocalHttpServer : IDisposable
                     var body = JsonSerializer.Deserialize<IdentityRequest>(request.Body, _json) ?? new IdentityRequest();
                     _history.SaveName(body.DisplayName);
                     await WriteJson(stream, 200, new { ok = true, savedName = _history.LoadSavedName() }, origin, request);
+                    return;
+                }
+
+                if (path == "/api/reboot-firmware" && request.Method == "POST")
+                {
+                    var result = SystemActions.RestartIntoBios();
+                    await WriteJson(stream, result.Success ? 200 : 400, result, origin, request);
                     return;
                 }
 

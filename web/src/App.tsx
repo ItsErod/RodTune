@@ -11,6 +11,8 @@ import {
   listCrashDumps,
   openHelperTarget,
   repairWindowsFiles,
+  restartIntoBios,
+  sendGuideDm,
   startMemoryDiagnostic,
   deleteHistory,
   listBackups,
@@ -48,6 +50,7 @@ import { HistoryPanel } from "./HistoryPanel";
 import { actionsForFinding, type CardAction } from "./cardActions";
 import { jumpTo, linksForFinding } from "./links";
 import { OverlayPanel, StartupPanel } from "./StartupPanel";
+import { BiosModal } from "./BiosModal";
 import { formatBytes } from "./privacy";
 import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
 import type { BackupItem, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
@@ -82,6 +85,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [tipsOpen, setTipsOpen] = useState(false);
+  const [biosTopic, setBiosTopic] = useState<string | null>(null);
+  const [biosBrand, setBiosBrand] = useState("generic");
+  const [discordUserId, setDiscordUserId] = useState("");
   const [keepStartup, setKeepStartup] = useState<string[]>([]);
   const [closeOverlays, setCloseOverlays] = useState<string[]>([]);
   const [backups, setBackups] = useState<BackupItem[]>([]);
@@ -274,6 +280,11 @@ export default function App() {
       jumpTo(action.href, () => setTipsOpen(true));
       return;
     }
+    if (action.kind === "bios") {
+      setBiosBrand(report?.biosVendor || "generic");
+      setBiosTopic(action.topic);
+      return;
+    }
     if (action.kind === "fix") {
       if (action.confirm && !window.confirm(action.confirm)) return;
       await onFix(action.fix);
@@ -462,6 +473,34 @@ export default function App() {
     }
   }
 
+  async function restartBios() {
+    if (!window.confirm("Restart into BIOS now? Save your work first. Windows will reboot immediately.")) return;
+    if (demoMode || !target) {
+      setStatus("Demo Mode cannot restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
+      return;
+    }
+    try {
+      const result = await restartIntoBios(target);
+      setStatus(result.message);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
+    }
+  }
+
+  async function sendBiosGuide() {
+    if (!biosTopic) return;
+    if (!historyKey || !discordUserId) {
+      setStatus("Discord DM needs Discord desktop and a paired helper. Use the QR code or link instead.");
+      return;
+    }
+    try {
+      const result = await sendGuideDm(historyKey, discordUserId, biosTopic, biosBrand);
+      setStatus(result.message || "Use the QR code or link instead.");
+    } catch {
+      setStatus("Discord DM failed. Use the QR code or link instead.");
+    }
+  }
+
   async function onCleanup() {
     if (demoMode) {
       setReport(null);
@@ -514,6 +553,7 @@ export default function App() {
     const identity = await loadIdentity(next, activeConfig.discordClientId);
     saveHistoryKey(identity.historyKey);
     setHistoryKey(identity.historyKey);
+    setDiscordUserId(identity.discordUserId || "");
     const remembered = identity.savedName || loadRememberedName(identity.historyKey);
     const name = remembered || identity.detectedName;
     const source = remembered ? "Saved on this PC" : identity.nameSource;
@@ -845,6 +885,19 @@ export default function App() {
       )}
 
       <p className="mt-8 text-sm text-zinc-500">{status}</p>
+      {biosTopic && report && (
+        <BiosModal
+          topic={biosTopic}
+          brand={biosBrand}
+          board={report.hardware.motherboard}
+          biosVersion={report.hardware.biosVersion}
+          biosDate={report.hardware.biosDate}
+          onBrand={setBiosBrand}
+          onClose={() => setBiosTopic(null)}
+          onRestart={() => void restartBios()}
+          onDiscord={() => void sendBiosGuide()}
+        />
+      )}
     </div>
   );
 }

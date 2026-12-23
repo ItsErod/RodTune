@@ -154,6 +154,25 @@ To publish a release from a Windows PC after the helper and web UI are built:
 
 Cloudflare should build `web`, publish `web/dist`, and keep `functions/` plus the D1 binding. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.
 
+## BIOS guides and Discord DMs
+
+BIOS cards open a popup for the detected motherboard brand. The popup shows the board model, BIOS version, the key to enter BIOS, and the menu path for that brand. Tabs switch brand if detection is wrong. **Restart into BIOS** runs `shutdown /r /fw /t 0` after a confirm dialog. If that firmware restart is not supported, use Shift + Restart, Troubleshoot, Advanced options, UEFI Firmware Settings.
+
+The same steps are on a phone page such as `https://rodtune.erod.dev/g/xmp?brand=asus`. The URL has no personal data. The popup also shows a QR code for that page.
+
+**Send to me on Discord** asks the Worker to DM the guide link. The helper reads the Discord user id from the local IPC READY event. The Worker uses secret `DISCORD_BOT_TOKEN`. If the token is missing or Discord returns 403 or 50007, the site shows the QR code and link instead.
+
+Ethan needs to set this up. This repo does not create the bot:
+
+1. Open the existing RodTune application `1585326949662859286` at [https://discord.com/developers/applications](https://discord.com/developers/applications).
+2. Open **Bot**, create a bot if needed, and copy the bot token. Do not commit the token.
+3. Store it with `npx wrangler secret put DISCORD_BOT_TOKEN`.
+4. Under **OAuth2**, URL Generator, enable scope `bot`. No privileged gateway intents are required for a DM.
+5. Invite the bot to a Discord server that Ethan and the friend both share, or have the friend install the RodTune app to their account. Discord only allows a bot DM when the user shares a server with the bot or has the app user-installed.
+6. Redeploy the Worker after the secret is set.
+
+The DM contains only the guide title and the public guide link.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

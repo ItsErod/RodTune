@@ -8,7 +8,8 @@ export type CardAction =
   | { kind: "driver"; label: string }
   | { kind: "dumps"; label: string }
   | { kind: "memory"; label: string; confirm: string }
-  | { kind: "repair"; label: string; confirm: string };
+  | { kind: "repair"; label: string; confirm: string }
+  | { kind: "bios"; topic: string; label: string };
 
 export function actionsForFinding(finding: Finding, report: ScanReport): CardAction[] {
   if (severityRank(finding.severity) === 0 && finding.id !== "caches-ok") return [];
@@ -25,7 +26,14 @@ export function actionsForFinding(finding: Finding, report: ScanReport): CardAct
   }
 
   if (finding.id === "startup" || finding.id === "startup-ok") actions.push({ kind: "guide", href: "#startup-apps", label: "Choose apps" });
-  if (finding.id === "xmp" || finding.id === "rebar") actions.push({ kind: "guide", href: finding.id === "xmp" ? "#guide-xmp" : "#guide-rebar", label: "Show me how" });
+  if (finding.id === "xmp") actions.push({ kind: "bios", topic: "xmp", label: "Show me how" });
+  if (finding.id === "rebar") actions.push({ kind: "bios", topic: "rebar", label: "Show me how" });
+  if (finding.id === "ram-capacity") actions.push({ kind: "guide", href: "#guide-cooling", label: "Show me how" });
+  if (finding.id === "hdd-" || finding.id.startsWith("hdd-")) actions.push({ kind: "guide", href: "#game-tips", label: "Show me how" });
+  if (finding.id === "realtek-fortnite" && fix === "None") actions.push({ kind: "open", target: "network", label: "Open setting" });
+  if (finding.id === "display-stability-na") actions.push({ kind: "guide", href: "#display-stability", label: "See details" });
+  if (finding.id === "game-dvr") actions.push({ kind: "open", target: "gamemode", label: "Open setting" });
+  if (finding.id === "mouse-accel") actions.push({ kind: "open", target: "display", label: "Open setting" });
   if (finding.id === "game-mode") actions.push({ kind: "open", target: "gamemode", label: "Open setting" });
   if (finding.id === "hags" || finding.id === "vrr") actions.push({ kind: "open", target: "graphics", label: "Open setting" });
   if (finding.id.startsWith("monitor-") || finding.id === "monitor") actions.push({ kind: "open", target: "display", label: "Open setting" });
@@ -41,11 +49,14 @@ export function actionsForFinding(finding: Finding, report: ScanReport): CardAct
     actions.push({ kind: "memory", label: "Test memory on next restart", confirm: "Schedule Windows Memory Diagnostic for the next restart?" });
     actions.push({ kind: "repair", label: "Repair Windows files", confirm: "Run sfc /scannow and DISM RestoreHealth? This needs administrator rights and can take a while." });
     actions.push({ kind: "fix", fix: "DisableFastStartup", label: "Turn off Fast Startup", confirm: "Turn off Fast Startup? This needs administrator rights and can be undone." });
-    actions.push({ kind: "guide", href: "#guide-ryzen", label: "Show me how" });
-    actions.push({ kind: "guide", href: "#guide-xmp", label: "Open BIOS guide" });
+    actions.push({ kind: "bios", topic: "curve", label: "Show me how" });
+    actions.push({ kind: "bios", topic: "xmp", label: "Open BIOS guide" });
   }
   if (finding.id === "vbs") actions.push({ kind: "guide", href: "#guide-vbs", label: "Show me how" });
-  if (finding.id === "cpu-temp" || finding.id === "gpu-temp" || finding.id === "temps-na") actions.push({ kind: "guide", href: "#guide-cooling", label: "Show me how" });
+  if (finding.id === "cpu-temp" || finding.id === "gpu-temp" || finding.id === "temps-na") {
+    actions.push({ kind: "guide", href: "#guide-cooling", label: "Show me how" });
+    actions.push({ kind: "bios", topic: "fans", label: "BIOS fan guide" });
+  }
   if (finding.id === "overlays" || finding.id === "stop-hogs") actions.push({ kind: "guide", href: "#overlays", label: "See details" });
   if (finding.id === "uptime") actions.push({ kind: "fix", fix: "DisableFastStartup", label: "Turn off Fast Startup", confirm: "Turn off Fast Startup? This needs administrator rights and can be undone." });
   if (finding.id === "pcie" || finding.id.startsWith("cable-")) actions.push({ kind: "guide", href: "#guide-rebar", label: "Show me how" });
@@ -53,6 +64,8 @@ export function actionsForFinding(finding: Finding, report: ScanReport): CardAct
     actions.push({ kind: "guide", href: report.hardware.gpuVendor === "AMD" ? "#guide-amd-panel" : "#guide-nvidia-panel", label: "Open guide" });
   }
   if (finding.id === "caches-ok") actions.push({ kind: "fix", fix: "CleanCaches", label: "Clear shader cache" });
+
+  if (actions.length === 0) actions.push({ kind: "guide", href: "#startup-apps", label: "Show me how" });
 
   const seen = new Set<string>();
   return actions.filter((action) => {

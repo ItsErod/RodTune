@@ -57,6 +57,41 @@ internal static class SystemActions
         return new FixResult { Success = true, Message = "Ran sfc /scannow and DISM RestoreHealth. " + summary };
     }
 
+    public static FixResult RestartIntoBios()
+    {
+        try
+        {
+            var start = new ProcessStartInfo
+            {
+                FileName = "shutdown",
+                Arguments = "/r /fw /t 0",
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(start);
+            process?.WaitForExit(4000);
+            if (process is { HasExited: true, ExitCode: not 0 })
+            {
+                return new FixResult
+                {
+                    Success = false,
+                    Message = "This PC did not accept restart into firmware. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings."
+                };
+            }
+
+            return new FixResult { Success = true, Message = "Restarting into BIOS." };
+        }
+        catch
+        {
+            return new FixResult
+            {
+                Success = false,
+                Message = "Restart into BIOS is not available. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings."
+            };
+        }
+    }
+
     public static FixResult OpenTarget(string target)
     {
         var allowed = target switch

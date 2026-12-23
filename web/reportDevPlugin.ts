@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { createMemoryStore, handleAdminRequest, handleHistoryRequest, type HistoryEnv } from "../functions/historyShared.ts";
+import { sendGuideDm } from "../functions/guideShared.ts";
 import { deliverReport, validateAndSanitize } from "../functions/reportShared.ts";
 
 const memory = createMemoryStore();
@@ -39,7 +40,7 @@ export function reportDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || "";
-        if (!url.startsWith("/api/report") && !url.startsWith("/api/history") && !url.startsWith("/api/admin")) {
+        if (!url.startsWith("/api/report") && !url.startsWith("/api/history") && !url.startsWith("/api/admin") && !url.startsWith("/api/guide-dm")) {
           next();
           return;
         }
@@ -80,6 +81,21 @@ export function reportDevPlugin(): Plugin {
         const body = req.method === "GET" || req.method === "HEAD" ? "" : await readBody(req);
         const request = toRequest(req, body);
         const env: HistoryEnv = { ADMIN_TOKEN: process.env.ADMIN_TOKEN || "dev-admin-token" };
+
+        if (url.startsWith("/api/guide-dm")) {
+          const body = JSON.parse(await readBody(req) || "{}") as { discordUserId?: string; topic?: string; brand?: string };
+          const historyKey = String(req.headers["x-rodtune-history-key"] || "");
+          const result = await sendGuideDm({ DISCORD_BOT_TOKEN: process.env.DISCORD_BOT_TOKEN }, {
+            historyKey,
+            discordUserId: String(body.discordUserId || ""),
+            topic: String(body.topic || ""),
+            brand: String(body.brand || "")
+          });
+          res.statusCode = result.ok ? 200 : 400;
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify(result));
+          return;
+        }
 
         if (url.startsWith("/api/admin")) {
           const id = url.split("?")[0].replace(/^\/api\/admin\/?/, "");

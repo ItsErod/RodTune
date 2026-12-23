@@ -131,6 +131,7 @@ export interface ScanReport {
   uptime?: { hours: number; needsRestart: boolean };
   displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; mostRecentHangUtc?: string | null; mostRecentKernelPowerUtc?: string | null; readable: boolean; recentEvents?: { source: string; eventId: number; timeUtc: string; excerpt: string; kernelPower: boolean }[] };
   biosVendor?: string;
+  biosVersion?: string;
   pcName?: string;
   healthScore: number;
   healthGrade: string;
@@ -202,6 +203,7 @@ export interface HelperIdentity {
   detectedName: string;
   nameSource: string;
   savedName?: string | null;
+  discordUserId?: string | null;
 }
 
 export interface SiteConfig {

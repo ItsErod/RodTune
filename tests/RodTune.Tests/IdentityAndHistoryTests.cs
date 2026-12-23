@@ -32,6 +32,7 @@ public class IdentityAndHistoryTests
     {
         var withGlobal = """{"cmd":"DISPATCH","evt":"READY","data":{"user":{"username":"erod","global_name":"Erod"}}}""";
         Assert.Equal("Erod", DiscordIpc.NameFromReadyJson(withGlobal));
+        Assert.Equal("42", DiscordIpc.UserIdFromReadyJson("""{"cmd":"DISPATCH","evt":"READY","data":{"user":{"id":"42","username":"erod"}}}"""));
 
         var usernameOnly = """{"cmd":"DISPATCH","evt":"READY","data":{"user":{"username":"erod","global_name":null}}}""";
         Assert.Equal("erod", DiscordIpc.NameFromReadyJson(usernameOnly));

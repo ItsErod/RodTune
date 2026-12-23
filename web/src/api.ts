@@ -121,6 +121,19 @@ export function undoStartupApply(target: HelperTarget) {
   return helperFetch<{ success: boolean; message: string }>(target, "/api/startup/undo", { method: "POST" });
 }
 
+export function restartIntoBios(target: HelperTarget) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/reboot-firmware", { method: "POST" });
+}
+
+export async function sendGuideDm(historyKey: string, discordUserId: string, topic: string, brand: string) {
+  const response = await fetch("/api/guide-dm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-RodTune-History-Key": historyKey },
+    body: JSON.stringify({ discordUserId, topic, brand })
+  });
+  return (await response.json()) as { ok: boolean; delivered?: boolean; fallback?: boolean; message?: string; link?: string };
+}
+
 export function openHelperTarget(target: HelperTarget, page: string) {
   return helperFetch<{ success: boolean; message: string }>(target, "/api/open", {
     method: "POST",

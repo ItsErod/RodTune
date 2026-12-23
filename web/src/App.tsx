@@ -345,7 +345,7 @@ export default function App() {
               </div>
               <div className="mt-4 space-y-1 text-sm text-zinc-400">
                 {report.hardware.monitors.map((monitor) => (
-                  <p key={monitor.name}>{monitor.isPrimary ? "Primary" : "Display"}: {monitor.name} {monitor.currentHz} / {monitor.maxHz} Hz</p>
+                  <p key={monitor.name}>{monitor.name}{monitor.isPrimary ? " (primary)" : ""}: {monitor.currentHz} / {monitor.maxHz} Hz</p>
                 ))}
               </div>
             </Card>
@@ -532,7 +532,7 @@ function GuidePanel({ guide, selected, onSelect }: { guide: GuideCard; selected:
       {guide.vendors && guide.vendors.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {guide.vendors.map((vendor) => (
-            <button key={vendor.id} className={`rounded-md px-2 py-1 text-xs ${vendor.id === (active?.id ?? "") ? "bg-zinc-100 text-zinc-950" : "border border-zinc-700 text-zinc-300"}`} onClick={() => onSelect(vendor.id)}>
+            <button key={vendor.id} aria-pressed={vendor.id === (active?.id ?? "")} className={`rounded-md px-2 py-1 text-xs ${vendor.id === (active?.id ?? "") ? "bg-zinc-100 text-zinc-950" : "border border-zinc-700 text-zinc-300"}`} onClick={() => onSelect(vendor.id)}>
               {vendor.label}
             </button>
           ))}
@@ -566,9 +566,24 @@ function demoFixedTitle(fix: string): string {
   return titles[fix] || "This item was fixed in demo";
 }
 
+function demoFixedMessage(fix: string): string {
+  const messages: Record<string, string> = {
+    EnableHighPerformancePowerPlan: "Power plan set to High Performance.",
+    EnableGameMode: "Windows Game Mode is on.",
+    EnableHags: "HAGS is enabled. Restart Windows for the change to take effect.",
+    DisableGameDvr: "Xbox Game DVR background recording is off.",
+    DisableMouseAcceleration: "Mouse acceleration is off.",
+    CleanCaches: "Cleaned shader caches and Temp folders.",
+    AddDefenderExclusions: "Added Defender exclusions for detected game libraries.",
+    DisableStartupApps: "Disabled selected startup apps.",
+    SetMonitorMaxHz: "Set monitors to the highest refresh rate at the current resolution."
+  };
+  return messages[fix] || "Applied a demo fix.";
+}
+
 function applyDemoFix(report: ScanReport, fix: string, startupIds: string[]): ScanReport {
   const next = structuredClone(report);
-  next.appliedFixes = [...next.appliedFixes, `Applied ${fix}`];
+  next.appliedFixes = [...next.appliedFixes, demoFixedMessage(fix)];
   next.findings = next.findings.map((finding) => fixName(finding.fix) === fix ? { ...finding, severity: "Good", fix: "None", title: demoFixedTitle(fix), detail: "This demo item was marked fixed." } : finding);
   if (fix === "SetMonitorMaxHz") {
     next.hardware.monitors = next.hardware.monitors.map((monitor) => ({ ...monitor, currentHz: monitor.maxHz, stuckBelowMax: false }));

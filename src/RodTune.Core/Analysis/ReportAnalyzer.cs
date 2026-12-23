@@ -704,15 +704,15 @@ public static class ReportAnalyzer
     private static void AddHardwareGuides(ScanReport report)
     {
         var hw = report.Hardware;
-        if (hw.XmpLikelyOff)
-        {
-            report.Guides.Add(BiosGuide("guide-xmp", "Enable XMP or EXPO in BIOS", "xmp", report.BiosVendor));
         report.Guides.Add(new GuideCard
         {
             Id = "guide-windows-search",
             Title = "Windows Search opens blank or does nothing",
             Body = "Repair Windows Search on the Windows Search card does these steps for you: it closes the search window process (SearchHost.exe on Windows 11, SearchApp.exe on Windows 10) so it relaunches, sets the Windows Search service to Automatic (Delayed Start) and starts it, re-registers the search package (MicrosoftWindows.Client.CBS on Windows 11, Microsoft.Windows.Search on Windows 10), turns off Bing web results on Windows 10 only, and restarts Explorer. Registry and service changes are backed up, so Undo restores them. If search is still blank, restart the PC. Rebuild search index is a separate optional step for missing results."
         });
+        if (hw.XmpLikelyOff)
+        {
+            report.Guides.Add(BiosGuide("guide-xmp", "Enable XMP or EXPO in BIOS", "xmp", report.BiosVendor));
         }
 
         if (hw.ResizableBarDisabled || string.Equals(hw.ResizableBarStatus, "Unknown", StringComparison.OrdinalIgnoreCase))

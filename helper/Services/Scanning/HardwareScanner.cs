@@ -26,8 +26,11 @@ public sealed class HardwareScanner
         ScanStartup(report);
         ScanGameLibraries(report);
         ExtraScanner.Scan(report);
-        RodTune.Services.Search.WindowsSearchScanner.AddFinding(report);
         ReportAnalyzer.Apply(report);
+        // Added after Apply, because Apply rebuilds the findings list.
+        RodTune.Services.Search.WindowsSearchScanner.AddFinding(report);
+        report.HealthScore = RodTune.Core.Analysis.HealthScorer.Score(report.Findings);
+        report.HealthGrade = RodTune.Core.Analysis.HealthScorer.Grade(report.HealthScore);
         var history = new RodTune.Core.Identity.HistoryStore();
         report.StartupKeepIds = RodTune.Core.Safety.StartupManager.DefaultKeepIds(
             report.StartupApps,

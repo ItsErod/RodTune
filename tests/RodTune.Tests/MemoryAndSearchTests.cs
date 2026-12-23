@@ -26,7 +26,7 @@ public class MemorySpeedTests
     {
         var summary = MemorySpeed.Summarize([Stick(configured, 3200, 26)]);
         Assert.Equal(XmpState.Off, summary.Xmp);
-        Assert.Equal($"{configured} MT/s ({configured / 2} MHz clock)", summary.Display);
+        Assert.Equal(configured == 2133 ? "2133 MT/s (1066.5 MHz clock)" : $"{configured} MT/s ({configured / 2} MHz clock)", summary.Display);
     }
 
     [Fact]

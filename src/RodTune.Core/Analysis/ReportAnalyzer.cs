@@ -58,6 +58,17 @@ public static class ReportAnalyzer
     {
         var hw = report.Hardware;
         // The scanner sets XmpState from configured MT/s versus the rated MT/s. Keep that result.
+        if (hw.RamConfiguredMts <= 0)
+        {
+            hw.RamConfiguredMts = hw.RamConfiguredMhz;
+        }
+
+        // Reports that did not come from the v1.3.2 scanner have no XmpState. Work it out from the configured MT/s.
+        if (string.IsNullOrWhiteSpace(hw.XmpState))
+        {
+            hw.XmpState = MemorySpeed.EvaluateXmp(hw.RamType, hw.RamConfiguredMts, hw.RamRatedMts).ToString();
+        }
+
         hw.XmpLikelyOff = hw.XmpState == "Off";
         if (hw.RamConfiguredMts <= 0)
         {

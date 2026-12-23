@@ -51,7 +51,9 @@ public static class StartupCatalog
 
         foreach (var (token, offenderLabel) in Offenders)
         {
-            if (haystack.Contains(token, StringComparison.Ordinal))
+            // Match whole words so "MSTeams" is not read as "Steam".
+            if (System.Text.RegularExpressions.Regex.IsMatch(haystack, "(?<![a-z0-9])" + System.Text.RegularExpressions.Regex.Escape(token) + "(?![a-z0-9])")
+                || (token.Length > 5 && haystack.Contains(token, StringComparison.Ordinal)))
             {
                 label = offenderLabel;
                 return true;

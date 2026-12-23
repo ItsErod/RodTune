@@ -97,6 +97,69 @@ public static class StartupPolicy
             return name.Trim();
         }
 
-        return string.IsNullOrWhiteSpace(name) ? "Startup app" : name.Trim();
+        var tidy = TidyPackageName(name);
+        if (tidy.StartsWith("electron.app.", StringComparison.OrdinalIgnoreCase))
+        {
+            tidy = tidy["electron.app.".Length..];
+        }
+
+        return tidy.Equals("SecurityHealth", StringComparison.OrdinalIgnoreCase) ? "Windows Security" : tidy;
+    }
+
+    private static readonly Dictionary<string, string> KnownPackages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Claude"] = "Claude",
+        ["Microsoft.WindowsTerminal"] = "Windows Terminal",
+        ["Microsoft.CommandPalette"] = "Command Palette",
+        ["Microsoft.GamingApp"] = "Xbox",
+        ["Microsoft.XboxGamingOverlay"] = "Xbox Game Bar",
+        ["MSTeams"] = "Microsoft Teams",
+        ["MicrosoftTeams"] = "Microsoft Teams",
+        ["OpenAI.Codex"] = "Codex",
+        ["LGElectronics.LGMonitorApp"] = "LG Monitor App",
+        ["SpotifyAB.SpotifyMusic"] = "Spotify",
+        ["Discord"] = "Discord",
+        ["Microsoft.SkypeApp"] = "Skype",
+        ["Microsoft.Todos"] = "Microsoft To Do",
+        ["Microsoft.PowerToys"] = "PowerToys",
+        ["NVIDIACorp.NVIDIAControlPanel"] = "NVIDIA Control Panel",
+        ["electron.app.Grok Bot"] = "Grok Bot"
+    };
+
+    /// <summary>Turns package ids like Claude_pzs8sxrjxfjjc or Mozilla-Firefox-308046B0AF4A39CB into plain names.</summary>
+    public static string TidyPackageName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "Startup app";
+        }
+
+        var trimmed = name.Trim();
+        var moz = System.Text.RegularExpressions.Regex.Match(trimmed, @"^Mozilla-([A-Za-z]+)-[0-9A-Fa-f]{8,}$");
+        if (moz.Success)
+        {
+            return moz.Groups[1].Value;
+        }
+
+        var pkg = System.Text.RegularExpressions.Regex.Match(trimmed, @"^([A-Za-z0-9.\-]+)_([a-z0-9]{13})$");
+        if (pkg.Success)
+        {
+            var family = pkg.Groups[1].Value;
+            if (KnownPackages.TryGetValue(family, out var known))
+            {
+                return known;
+            }
+
+            var last = family.Contains('.') ? family[(family.LastIndexOf('.') + 1)..] : family;
+            var spaced = System.Text.RegularExpressions.Regex.Replace(last, "(?<=[a-z])(?=[A-Z])", " ");
+            return string.IsNullOrWhiteSpace(spaced) ? trimmed : spaced;
+        }
+
+        if (trimmed.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || trimmed.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^4];
+        }
+
+        return trimmed;
     }
 }

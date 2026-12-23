@@ -166,6 +166,7 @@ export interface OverlayProcess {
   safeToClose: boolean;
   canClose?: boolean;
   guideOnly?: boolean;
+  kept?: boolean;
 }
 
 export interface ReportPayload {

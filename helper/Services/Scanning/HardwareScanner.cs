@@ -29,6 +29,7 @@ public sealed class HardwareScanner
         ReportAnalyzer.Apply(report);
         // Added after Apply, because Apply rebuilds the findings list.
         RodTune.Services.Search.WindowsSearchScanner.AddFinding(report);
+        ApplyKeptAppsAndFadedHistory(report);
         report.HealthScore = RodTune.Core.Analysis.HealthScorer.Score(report.Findings);
         report.HealthGrade = RodTune.Core.Analysis.HealthScorer.Grade(report.HealthScore);
         var history = new RodTune.Core.Identity.HistoryStore();
@@ -36,6 +37,38 @@ public sealed class HardwareScanner
             report.StartupApps,
             new RodTune.Core.Safety.StartupKeepStore().LoadKeepIds(history.GetOrCreateKey()));
         return report;
+    }
+
+    /// <summary>
+    /// Startup apps the user leaves enabled count as kept, and overlay or companion apps marked
+    /// "I use this, keep it" stop costing points. Crash history that faded to 0 also stops costing points.
+    /// </summary>
+    private static void ApplyKeptAppsAndFadedHistory(ScanReport report)
+    {
+        var overlayKeep = new RodTune.Core.Safety.OverlayKeepStore().Load();
+        report.OverlayKeepNames = overlayKeep;
+        foreach (var overlay in report.Overlays)
+        {
+            overlay.Kept = overlayKeep.Contains(overlay.ProcessName, StringComparer.OrdinalIgnoreCase) || overlayKeep.Contains(overlay.Name, StringComparer.OrdinalIgnoreCase);
+        }
+
+        foreach (var finding in report.Findings)
+        {
+            if (finding.Id is "startup" or "startup-ok")
+            {
+                finding.ScoreExempt = true;
+            }
+
+            if (finding.Id is "overlays" or "stop-hogs")
+            {
+                finding.ScoreExempt = report.Overlays.Count > 0 && report.Overlays.All(o => o.Kept);
+            }
+
+            if ((finding.Id is "display-stability" or "kernel-power") && finding.ScoreWeight == 0)
+            {
+                finding.ScoreExempt = true;
+            }
+        }
     }
 
     private static void ScanCpuAndBoard(ScanReport report)

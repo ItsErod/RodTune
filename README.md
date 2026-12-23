@@ -151,7 +151,7 @@ Helper on Windows, using .NET SDK 8 or newer. The helper still targets `net8.0` 
 To publish a release from a Windows PC after the helper and web UI are built:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v1.4.0
+.\scripts\build-helper.ps1 -Upload -Tag v1.4.1
 ```
 
 Cloudflare should build `web`, publish `web/dist`, and keep `functions/` plus the D1 binding. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.

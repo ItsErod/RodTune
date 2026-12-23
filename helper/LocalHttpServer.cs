@@ -25,6 +25,7 @@ internal sealed class LocalHttpServer : IDisposable
     private readonly BackupStore _backups = new();
     private readonly HistoryStore _history = new();
     private readonly StartupKeepStore _startupKeep = new();
+    private readonly IStartupBackend _startupBackend = new WindowsStartupBackend();
     private readonly WindowsStartupBackend _startup = new();
     public IdleWatch Idle { get; } = new();
     private readonly JsonSerializerOptions _json = new()
@@ -257,6 +258,14 @@ internal sealed class LocalHttpServer : IDisposable
                     return;
                 }
 
+                if (path == "/api/overlays/keep" && request.Method == "POST")
+                {
+                    var body = JsonSerializer.Deserialize<OverlayKeepRequest>(request.Body, _json) ?? new OverlayKeepRequest();
+                    new RodTune.Core.Safety.OverlayKeepStore().Save(body.KeepNames ?? []);
+                    await WriteJson(stream, 200, new { ok = true }, origin, request);
+                    return;
+                }
+
                 if (path == "/api/startup/keep" && request.Method == "POST")
                 {
                     var body = JsonSerializer.Deserialize<StartupKeepRequest>(request.Body, _json) ?? new StartupKeepRequest();
@@ -472,15 +481,53 @@ internal sealed class LocalHttpServer : IDisposable
 
     private StartupApplyResult ToggleStartup(string id, bool enabled)
     {
+        // Every toggle keeps an undo point of the startup state before the change.
+        try
+        {
+            if (_startup.List().Any(app => string.Equals(app.Id, id, StringComparison.OrdinalIgnoreCase) && !app.Locked))
+            {
+                _startupBackend.SaveSnapshot(_startupBackend.Capture());
+            }
+        }
+        catch
+        {
+            // A missing backup never blocks the toggle itself.
+        }
+
         var result = StartupManager.SetEnabled(_startup, id, enabled, Elevation.IsAdministrator());
         if (!result.Success && result.NeedsAdmin.Count > 0 && !Elevation.IsAdministrator())
         {
             var code = Elevation.RunElevated($"--startup-toggle \"{id}\" {(enabled ? "on" : "off")}");
             var elevated = ReadElevatedResult(code);
-            return new StartupApplyResult { Success = elevated.Success, Message = elevated.Message };
+            if (!elevated.Success)
+            {
+                return new StartupApplyResult { Success = false, Message = elevated.Message };
+            }
+        }
+        else if (!result.Success)
+        {
+            return result;
         }
 
-        return result;
+        return StartupStateAfterChange(id, enabled);
+    }
+
+    /// <summary>Reports the real state Windows has after the toggle, so the switch on the page shows the truth.</summary>
+    private StartupApplyResult StartupStateAfterChange(string id, bool wanted)
+    {
+        var apps = _startup.List().Where(app => string.Equals(app.Id, id, StringComparison.OrdinalIgnoreCase)).ToList();
+        var app = apps.FirstOrDefault(a => a.Enabled == wanted) ?? apps.FirstOrDefault();
+        if (app is null)
+        {
+            return new StartupApplyResult { Success = false, Message = "That startup app was not found any more." };
+        }
+
+        if (app.Enabled != wanted)
+        {
+            return new StartupApplyResult { Success = false, Message = $"{app.DisplayName} is still {(app.Enabled ? "on" : "off")} at startup. Windows did not keep the change." };
+        }
+
+        return new StartupApplyResult { Success = true, Message = $"{app.DisplayName} is now {(app.Enabled ? "on" : "off")} at startup." };
     }
 
     private List<FixResult> ApplyAll(bool createRestorePoint)
@@ -787,6 +834,11 @@ internal sealed class UndoRequest
 internal sealed class CleanupRequest
 {
     public bool DeleteBackups { get; set; }
+}
+
+internal sealed class OverlayKeepRequest
+{
+    public List<string>? KeepNames { get; set; }
 }
 
 internal sealed class StartupKeepRequest

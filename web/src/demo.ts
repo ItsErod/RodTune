@@ -217,6 +217,9 @@ export const demoReport: ScanReport = {
   ],
   startupApps: [
     { id: "HKCU:Run:OneDrive", displayName: "Microsoft OneDrive", valueName: "OneDrive", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
+    { id: "folder:HKCU:desktop.ini", displayName: "desktop", valueName: "desktop.ini", location: "User Startup folder", source: "User Startup folder", hive: "HKCU", isOffender: false, isProtected: false, enabled: true },
+    { id: "store:Claude_pzs8sxrjxfjjc:ClaudeStartup", displayName: "Claude_pzs8sxrjxfjjc", valueName: "ClaudeStartup", location: "Store app startup task", source: "Store app startup task", hive: "HKCU", isOffender: false, isProtected: false, enabled: false },
+    { id: "HKLM:Run32:Discord", displayName: "Discord", valueName: "Discord", location: "HKLM Run32", source: "HKLM Run32", hive: "HKLM", isOffender: true, isProtected: false, enabled: true, requiresAdmin: true },
     { id: "HKCU:Run:Discord", displayName: "Discord", valueName: "Discord", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
     { id: "HKCU:Run:Steam", displayName: "Steam", valueName: "Steam", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },
     { id: "HKCU:Run:EpicGamesLauncher", displayName: "Epic Games Launcher", valueName: "EpicGamesLauncher", location: "HKCU Run", source: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false, enabled: true, keepByDefault: false },

@@ -1,4 +1,5 @@
 import type { BackupItem, HelperIdentity, HistoryDevice, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
+import { HelperAuthError, HelperNetworkError, helperPorts } from "./helperConnection";
 
 export interface HelperTarget {
   port: number;
@@ -7,15 +8,33 @@ export interface HelperTarget {
 }
 
 async function helperFetch<T>(target: HelperTarget, path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`http://127.0.0.1:${target.port}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "X-RodTune-Token": target.token,
-      ...(init?.headers ?? {})
+  let response: Response;
+  try {
+    response = await fetch(`http://127.0.0.1:${target.port}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "X-RodTune-Token": target.token,
+        ...(init?.headers ?? {})
+      }
+    });
+  } catch {
+    throw new HelperNetworkError();
+  }
+
+  let data: { error?: string; message?: string } = {};
+  try {
+    data = await response.json();
+  } catch {
+    if (response.status === 401) {
+      throw new HelperAuthError();
     }
-  });
-  const data = await response.json();
+    throw new Error("Helper request failed.");
+  }
+
+  if (response.status === 401) {
+    throw new HelperAuthError(data.error || data.message || undefined);
+  }
   if (!response.ok) {
     throw new Error(data.error || data.message || "Helper request failed.");
   }
@@ -31,21 +50,38 @@ export async function pingHelper(port: number): Promise<boolean> {
   }
 }
 
+export async function findHelperPort(preferred = 47821): Promise<number | null> {
+  for (const port of helperPorts(preferred)) {
+    if (await pingHelper(port)) return port;
+  }
+  return null;
+}
+
 export async function checkHelperUpdate(target: HelperTarget) {
   return helperFetch<{ currentVersion: string; latestVersion?: string; state: string; message: string }>(target, "/api/update", { method: "POST" });
 }
 
 export async function pairWithCode(port: number, code: string): Promise<HelperTarget> {
-  const response = await fetch(`http://127.0.0.1:${port}/api/pair`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code })
-  });
-  const data = await response.json();
+  let response: Response;
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/api/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code })
+    });
+  } catch {
+    throw new HelperNetworkError();
+  }
+  let data: { error?: string; port?: number; token?: string; historyKey?: string } = {};
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("Pairing failed.");
+  }
   if (!response.ok) {
     throw new Error(data.error || "Pairing failed.");
   }
-  return { port: data.port ?? port, token: data.token, historyKey: data.historyKey };
+  return { port: data.port ?? port, token: data.token || "", historyKey: data.historyKey };
 }
 
 export function scanPc(target: HelperTarget): Promise<ScanReport> {
@@ -179,7 +215,7 @@ export async function loadConfig(): Promise<SiteConfig> {
         discordClientId: loaded.discordClientId,
         historyEndpoint: loaded.historyEndpoint || "/api/history",
         adminEndpoint: loaded.adminEndpoint || "/api/admin",
-        latestHelperVersion: loaded.latestHelperVersion || "1.3.0"
+        latestHelperVersion: loaded.latestHelperVersion || "1.3.1"
       };
     }
   } catch {
@@ -192,7 +228,7 @@ export async function loadConfig(): Promise<SiteConfig> {
     discordClientId: "1585326949662859286",
     historyEndpoint: "/api/history",
     adminEndpoint: "/api/admin",
-    latestHelperVersion: "1.3.0"
+    latestHelperVersion: "1.3.1"
   };
 }
 

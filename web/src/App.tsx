@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   applyAll,
@@ -17,6 +17,7 @@ import {
   deleteHistory,
   listBackups,
   listHistory,
+  findHelperPort,
   loadConfig,
   loadIdentity,
   pairWithCode,
@@ -51,6 +52,21 @@ import { actionsForFinding, type CardAction } from "./cardActions";
 import { jumpTo, linksForFinding } from "./links";
 import { OverlayPanel, StartupPanel } from "./StartupPanel";
 import { BiosModal } from "./BiosModal";
+import {
+  HELPER_MISSING_STATUS,
+  HELPER_MISSING_TITLE,
+  HELPER_POLL_MS,
+  HELPER_READY_STATUS,
+  HELPER_REPAIR_STATUS,
+  chooseReconnect,
+  clearHelperSession,
+  displayStatus,
+  friendlyHelperStatus,
+  isNetworkFailure,
+  isUnauthorized,
+  loadHelperSession,
+  saveHelperSession
+} from "./helperConnection";
 import { formatBytes } from "./privacy";
 import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
 import type { BackupItem, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
@@ -98,6 +114,18 @@ export default function App() {
   const [diffLines, setDiffLines] = useState<string[]>([]);
   const [biosLeft, setBiosLeft] = useState<string[]>([]);
   const [vendorTabs, setVendorTabs] = useState<Record<string, string>>({});
+  const [helperReachable, setHelperReachable] = useState(false);
+  const urlTokenRef = useRef<string | null>(null);
+  const rejectedTokensRef = useRef(new Set<string>());
+  const connectLockRef = useRef(false);
+  const autoSendRef = useRef(autoSend);
+  const configRef = useRef(config);
+  const connectRef = useRef<(next: HelperTarget, scanAfter: boolean, send?: boolean, activeConfig?: SiteConfig) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    autoSendRef.current = autoSend;
+    configRef.current = config;
+  }, [autoSend, config]);
 
   const payload = useMemo(
     () => (report ? buildReportPayload(report, displayName, report.appliedFixes.length ? "updated" : "scan", diffLines) : null),
@@ -130,8 +158,10 @@ export default function App() {
       const urlPort = Number(params.get("port") || "47821");
       const urlToken = params.get("token");
       setPort(urlPort);
+      urlTokenRef.current = urlToken;
       if (urlToken) {
-        await connect({ port: urlPort, token: urlToken }, true, loaded.autoSendReport, loaded);
+        saveHelperSession(window.sessionStorage, { port: urlPort, token: urlToken });
+        await connectRef.current({ port: urlPort, token: urlToken }, true, loaded.autoSendReport, loaded);
       }
     })();
     return () => {
@@ -139,17 +169,84 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (demoMode || target) return;
+    let cancelled = false;
+
+    async function poll() {
+      const found = await findHelperPort(port);
+      if (cancelled) return;
+      if (!found) {
+        setHelperReachable(false);
+        setStatus((current) => (current === HELPER_REPAIR_STATUS ? current : HELPER_MISSING_STATUS));
+        return;
+      }
+
+      setPort(found);
+      setHelperReachable(true);
+      const stored = loadHelperSession(window.sessionStorage);
+      const token = urlTokenRef.current || stored?.token || null;
+      const choice = chooseReconnect(found, token, rejectedTokensRef.current);
+      if (choice === "pair") {
+        setStatus((current) => (current === HELPER_REPAIR_STATUS ? current : HELPER_READY_STATUS));
+        return;
+      }
+      if (choice === "connect" && token && !connectLockRef.current) {
+        await connectRef.current({ port: found, token }, true, autoSendRef.current, configRef.current);
+      }
+    }
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), HELPER_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [demoMode, target, port]);
+
+  function loseHelper(error: unknown) {
+    setTarget(null);
+    setReport(null);
+    setHelperReachable(false);
+    if (isUnauthorized(error)) {
+      const current = urlTokenRef.current || loadHelperSession(window.sessionStorage)?.token;
+      if (current) rejectedTokensRef.current.add(current);
+      urlTokenRef.current = null;
+      clearHelperSession(window.sessionStorage);
+      setStatus(HELPER_REPAIR_STATUS);
+      void findHelperPort(port).then((found) => {
+        if (found) {
+          setPort(found);
+          setHelperReachable(true);
+        }
+      });
+      return;
+    }
+    setStatus(HELPER_MISSING_STATUS);
+  }
+
+  function helperActionFailed(error: unknown, fallback: string) {
+    if (isUnauthorized(error) || isNetworkFailure(error)) {
+      loseHelper(error);
+      return;
+    }
+    setStatus(friendlyHelperStatus(error, fallback));
+  }
+
   async function connect(next: HelperTarget, scanAfter: boolean, send = autoSend, activeConfig = config) {
+    if (connectLockRef.current) return;
+    connectLockRef.current = true;
     setBusy(true);
     try {
       const alive = await pingHelper(next.port);
       if (!alive) {
-        setTarget(null);
-        setReport(null);
-        throw new Error("The helper is not running. Download RodTune-Helper.exe again. History and undo backups stay on this PC.");
+        loseHelper(new Error(HELPER_MISSING_STATUS));
+        return;
       }
+      setHelperReachable(true);
       setTarget(next);
       setDemoMode(false);
+      saveHelperSession(window.sessionStorage, next);
       try {
         const update = await checkHelperUpdate(next);
         if (update.state === "available" || update.state === "restarting") {
@@ -159,18 +256,30 @@ export default function App() {
         } else if (update.state === "failed") {
           setStatus(update.message);
         }
-      } catch {
-        // Update checks fail silently when GitHub is offline or rate limited.
+      } catch (error) {
+        if (isUnauthorized(error) || isNetworkFailure(error)) {
+          loseHelper(error);
+          return;
+        }
       }
       const identity = await hydrateIdentity(next, activeConfig);
       setStatus("Connected to the local helper.");
       if (scanAfter) await runScan(next, send, identity.name, identity.key);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not connect.");
+      if (isUnauthorized(error) || isNetworkFailure(error)) {
+        loseHelper(error);
+      } else {
+        setStatus(friendlyHelperStatus(error, "Could not connect."));
+      }
     } finally {
+      connectLockRef.current = false;
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    connectRef.current = connect;
+  });
 
   function applyBaseline(next: ScanReport) {
     const existing = loadBaseline();
@@ -212,7 +321,11 @@ export default function App() {
         await submitReport(next, "scan", resolved);
       }
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Scan failed.");
+      if (isUnauthorized(error) || isNetworkFailure(error)) {
+        loseHelper(error);
+      } else {
+        setStatus(friendlyHelperStatus(error, "Scan failed."));
+      }
     } finally {
       setBusy(false);
     }
@@ -252,9 +365,12 @@ export default function App() {
         saveHistoryKey(paired.historyKey);
         setHistoryKey(paired.historyKey);
       }
+      saveHelperSession(window.sessionStorage, paired);
+      urlTokenRef.current = paired.token;
+      rejectedTokensRef.current.delete(paired.token);
       await connect(paired, true);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Pairing failed.");
+      setStatus(friendlyHelperStatus(error, "Pairing failed."));
       setBusy(false);
     }
   }
@@ -319,7 +435,7 @@ export default function App() {
         setStatus(result.message);
       }
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "That action failed.");
+      helperActionFailed(error, "That action failed.");
     } finally {
       setBusy(false);
     }
@@ -340,7 +456,7 @@ export default function App() {
         await runScan(target, false);
       }
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Fix failed.");
+      helperActionFailed(error, "Fix failed.");
     } finally {
       setBusy(false);
     }
@@ -364,7 +480,7 @@ export default function App() {
         await runScan(target, false);
       }
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Fix All failed.");
+      helperActionFailed(error, "Fix All failed.");
     } finally {
       setBusy(false);
     }
@@ -384,7 +500,7 @@ export default function App() {
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Undo failed.");
+      helperActionFailed(error, "Undo failed.");
     } finally {
       setBusy(false);
     }
@@ -408,7 +524,7 @@ export default function App() {
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not apply startup choices.");
+      helperActionFailed(error, "Could not apply startup choices.");
     } finally {
       setBusy(false);
     }
@@ -426,7 +542,7 @@ export default function App() {
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not change that startup app.");
+      helperActionFailed(error, "Could not change that startup app.");
     } finally {
       setBusy(false);
     }
@@ -445,7 +561,7 @@ export default function App() {
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not undo the last startup apply.");
+      helperActionFailed(error, "Could not undo the last startup apply.");
     } finally {
       setBusy(false);
     }
@@ -467,7 +583,7 @@ export default function App() {
       setCloseOverlays([]);
       await runScan(target, false);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not close those overlay helpers.");
+      helperActionFailed(error, "Could not close those overlay helpers.");
     } finally {
       setBusy(false);
     }
@@ -483,7 +599,7 @@ export default function App() {
       const result = await restartIntoBios(target);
       setStatus(result.message);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Could not restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
+      helperActionFailed(error, "Could not restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
     }
   }
 
@@ -514,9 +630,15 @@ export default function App() {
       await cleanupHelper(target, deleteBackups);
       setTarget(null);
       setReport(null);
+      clearHelperSession(window.sessionStorage);
+      urlTokenRef.current = null;
       setStatus("Helper asked to shut down and remove itself. The history key stays on this PC so returning scans still match.");
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Cleanup failed.");
+      if (isUnauthorized(error) || isNetworkFailure(error)) {
+        loseHelper(error);
+      } else {
+        setStatus(friendlyHelperStatus(error, "Cleanup failed."));
+      }
     } finally {
       setBusy(false);
     }
@@ -650,7 +772,14 @@ export default function App() {
             </ul>
           </Card>
           <Card>
-            <h2 className="text-lg font-semibold">Connect this PC</h2>
+            <h2 className="text-lg font-semibold">{helperReachable ? "RodTune helper is running" : HELPER_MISSING_TITLE}</h2>
+            {!helperReachable && (
+              <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-zinc-400">
+                <li>Download RodTune-Helper.exe.</li>
+                <li>Double-click the file. The browser may save it as RodTune-Helper(1).exe.</li>
+                <li>This page checks every few seconds and connects when the helper starts.</li>
+              </ol>
+            )}
               <label className="mt-4 block text-sm text-zinc-300">
               Your name or Discord handle (needed before auto-send)
               <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
@@ -884,7 +1013,7 @@ export default function App() {
         </motion.div>
       )}
 
-      <p className="mt-8 text-sm text-zinc-500">{status}</p>
+      <p className="mt-8 text-sm text-zinc-500">{displayStatus(status, connected)}</p>
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}

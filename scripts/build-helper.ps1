@@ -7,6 +7,34 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# Tests target net8.0. Newer SDKs and runtimes, including a PC with only .NET 10, need roll-forward.
+$env:DOTNET_ROLL_FORWARD = "LatestMajor"
+
+function Invoke-Native {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [Parameter(ValueFromRemainingArguments = $true)][string[]]$ArgumentList
+    )
+
+    & $FilePath @ArgumentList
+    if ($LASTEXITCODE -ne 0) {
+        throw "$FilePath failed with exit code $LASTEXITCODE."
+    }
+}
+
+function Test-GhRelease {
+    param([Parameter(Mandatory = $true)][string]$ReleaseTag)
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $null = & gh release view $ReleaseTag --json tagName 2>&1
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 $sdk = dotnet --version
 Write-Host "Using .NET SDK $sdk"
 $sdkMajor = 0
@@ -14,9 +42,9 @@ if (-not [int]::TryParse(($sdk -split '\.')[0], [ref]$sdkMajor) -or $sdkMajor -l
     throw "RodTune helper builds need .NET SDK 8 or newer. The helper still targets net8.0."
 }
 
-dotnet restore RodTune.sln
-dotnet test RodTune.sln -c Release
-dotnet publish helper/RodTune.Helper.csproj `
+Invoke-Native dotnet restore RodTune.sln
+Invoke-Native dotnet test RodTune.sln -c Release
+Invoke-Native dotnet publish helper/RodTune.Helper.csproj `
     -c Release `
     -r win-x64 `
     --self-contained true `
@@ -54,10 +82,9 @@ if ($Upload) {
     $assets = @($exe)
     if (Test-Path $webZip) { $assets += $webZip }
 
-    $existing = gh release view $Tag 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        gh release upload $Tag @assets --clobber
+    if (Test-GhRelease -ReleaseTag $Tag) {
+        Invoke-Native gh release upload $Tag @assets --clobber
     } else {
-        gh release create $Tag @assets --title $Tag --generate-notes
+        Invoke-Native gh release create $Tag @assets --title $Tag --generate-notes
     }
 }

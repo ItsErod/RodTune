@@ -64,11 +64,17 @@ jobs:
           $scan = Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/scan" -Headers @{ "X-RodTune-Token" = "ci-token" } -TimeoutSec 60
           if ($null -eq $scan.healthScore) { throw "Scan report is missing healthScore." }
           Write-Host "Scan health score: $($scan.healthScore) ($($scan.healthGrade))"
+          $identity = Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/identity" -Headers @{ "X-RodTune-Token" = "ci-token" } -TimeoutSec 10
+          if ([string]::IsNullOrWhiteSpace($identity.historyKey) -or $identity.historyKey.Length -ne 64) { throw "Helper did not return a history key." }
+          if ([string]::IsNullOrWhiteSpace($identity.detectedName)) { throw "Helper did not return a detected name." }
           try { Stop-Process -Id $proc.Id -Force } catch { }
 
       - name: Install web dependencies
         working-directory: web
         run: npm ci
+
+      - name: Test history API
+        run: node --experimental-strip-types --import ./functions/register-ts.mjs --test functions/history.test.ts
 
       - name: Lint web UI
         working-directory: web

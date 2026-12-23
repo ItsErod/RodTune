@@ -1,8 +1,9 @@
-import type { BackupItem, ScanReport, SiteConfig } from "./types";
+import type { BackupItem, HelperIdentity, HistoryDevice, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
 
 export interface HelperTarget {
   port: number;
   token: string;
+  historyKey?: string;
 }
 
 async function helperFetch<T>(target: HelperTarget, path: string, init?: RequestInit): Promise<T> {
@@ -40,11 +41,23 @@ export async function pairWithCode(port: number, code: string): Promise<HelperTa
   if (!response.ok) {
     throw new Error(data.error || "Pairing failed.");
   }
-  return { port: data.port ?? port, token: data.token };
+  return { port: data.port ?? port, token: data.token, historyKey: data.historyKey };
 }
 
 export function scanPc(target: HelperTarget): Promise<ScanReport> {
   return helperFetch<ScanReport>(target, "/api/scan", { method: "POST" });
+}
+
+export function loadIdentity(target: HelperTarget, discordClientId?: string): Promise<HelperIdentity> {
+  const query = discordClientId ? `?discordClientId=${encodeURIComponent(discordClientId)}` : "";
+  return helperFetch<HelperIdentity>(target, `/api/identity${query}`);
+}
+
+export function saveHelperName(target: HelperTarget, displayName: string) {
+  return helperFetch<{ ok: boolean; savedName?: string | null }>(target, "/api/identity", {
+    method: "POST",
+    body: JSON.stringify({ displayName })
+  });
 }
 
 export function applyFix(target: HelperTarget, fix: string, startupIds: string[] = [], createRestorePoint = false) {
@@ -86,7 +99,15 @@ export async function loadConfig(): Promise<SiteConfig> {
     const response = await fetch("/config.json", { signal: controller.signal });
     window.clearTimeout(timer);
     if (response.ok) {
-      return (await response.json()) as SiteConfig;
+      const loaded = (await response.json()) as SiteConfig;
+      return {
+        autoSendReport: loaded.autoSendReport,
+        reportEndpoint: loaded.reportEndpoint || "/api/report",
+        helperDownloadUrl: loaded.helperDownloadUrl || "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+        discordClientId: loaded.discordClientId,
+        historyEndpoint: loaded.historyEndpoint || "/api/history",
+        adminEndpoint: loaded.adminEndpoint || "/api/admin"
+      };
     }
   } catch {
     // Fall through to defaults.
@@ -94,8 +115,56 @@ export async function loadConfig(): Promise<SiteConfig> {
   return {
     autoSendReport: true,
     reportEndpoint: "/api/report",
-    helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe"
+    helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+    discordClientId: "1585326949662859286",
+    historyEndpoint: "/api/history",
+    adminEndpoint: "/api/admin"
   };
+}
+
+async function historyFetch<T>(path: string, historyKey: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      "X-RodTune-History-Key": historyKey,
+      ...(init?.headers ?? {})
+    }
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.error || "History request failed.");
+  }
+  return data as T;
+}
+
+export function saveHistoryScan(endpoint: string, historyKey: string, payload: ReportPayload) {
+  return historyFetch<{ ok: boolean; scan: HistoryScan }>(endpoint, historyKey, {
+    method: "POST",
+    body: JSON.stringify(payload)
+  });
+}
+
+export function listHistory(endpoint: string, historyKey: string) {
+  return historyFetch<{ ok: boolean; scans: HistoryScan[] }>(endpoint, historyKey);
+}
+
+export function deleteHistory(endpoint: string, historyKey: string) {
+  return historyFetch<{ ok: boolean }>(endpoint, historyKey, { method: "DELETE" });
+}
+
+export async function listAdminDevices(endpoint: string, token: string) {
+  const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Admin request failed.");
+  return data as { ok: boolean; devices: HistoryDevice[] };
+}
+
+export async function loadAdminDevice(endpoint: string, token: string, historyKey: string) {
+  const response = await fetch(`${endpoint}/${historyKey}`, { headers: { Authorization: `Bearer ${token}` } });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Admin request failed.");
+  return data as { ok: boolean; device: HistoryDevice; scans: HistoryScan[] };
 }
 
 export async function sendReport(endpoint: string, payload: unknown) {

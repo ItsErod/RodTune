@@ -1,3 +1,9 @@
 name = "rodtune"
 compatibility_date = "2026-12-01"
 pages_build_output_dir = "web/dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rodtune-history"
+database_id = "REPLACE_WITH_DATABASE_ID"
+migrations_dir = "migrations"

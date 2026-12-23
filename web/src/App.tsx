@@ -4,25 +4,47 @@ import {
   applyAll,
   applyFix,
   cleanupHelper,
+  deleteHistory,
   listBackups,
+  listHistory,
   loadConfig,
+  loadIdentity,
   pairWithCode,
   pingHelper,
+  saveHelperName,
+  saveHistoryScan,
   scanPc,
   sendReport,
   undoBackup,
   type HelperTarget
 } from "./api";
 import { diffBaseline, loadBaseline, resetBaseline, saveBaseline, stillNeedsBios, type BaselineSnapshot } from "./baseline";
-import { demoReport } from "./demo";
+import { demoHistory, demoReport } from "./demo";
+import {
+  clearLocalHistory,
+  loadLocalHistory,
+  loadPendingHistory,
+  loadRememberedName,
+  loadStoredHistoryKey,
+  localScanFromPayload,
+  mergeHistory,
+  rememberName,
+  saveHistoryKey,
+  saveLocalHistory,
+  savePendingHistory
+} from "./history";
+import { HistoryPanel } from "./HistoryPanel";
 import { formatBytes } from "./privacy";
 import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
-import type { BackupItem, GuideCard, ScanReport, SiteConfig } from "./types";
+import type { BackupItem, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
 
 const defaultConfig: SiteConfig = {
   autoSendReport: true,
   reportEndpoint: "/api/report",
-  helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe"
+  helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+  discordClientId: "1585326949662859286",
+  historyEndpoint: "/api/history",
+  adminEndpoint: "/api/admin"
 };
 
 const spring = { type: "spring", stiffness: 420, damping: 34 } as const;
@@ -31,7 +53,12 @@ export default function App() {
   const [config, setConfig] = useState<SiteConfig>(defaultConfig);
   const [configReady, setConfigReady] = useState(false);
   const [displayName, setDisplayName] = useState("");
+  const [nameSource, setNameSource] = useState("");
   const [demoMode, setDemoMode] = useState(false);
+  const [view, setView] = useState<"dashboard" | "history">("dashboard");
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
+  const [historyScans, setHistoryScans] = useState<HistoryScan[]>([]);
+  const [undoneFixes, setUndoneFixes] = useState<string[]>([]);
   const [autoSend, setAutoSend] = useState(false);
   const [pairingCode, setPairingCode] = useState("");
   const [port, setPort] = useState(47821);
@@ -67,13 +94,23 @@ export default function App() {
       setBaseline(loadBaseline());
       const stored = loadBaseline();
       if (stored?.displayName) setDisplayName(stored.displayName);
+      const storedKey = loadStoredHistoryKey();
+      if (storedKey) {
+        setHistoryKey(storedKey);
+        const remembered = loadRememberedName(storedKey);
+        if (remembered) {
+          setDisplayName(remembered);
+          setNameSource("Saved on this PC");
+        }
+        void refreshHistory(storedKey, loaded.historyEndpoint || "/api/history");
+      }
 
       const params = new URLSearchParams(window.location.search);
       const urlPort = Number(params.get("port") || "47821");
       const urlToken = params.get("token");
       setPort(urlPort);
       if (urlToken) {
-        await connect({ port: urlPort, token: urlToken }, true, loaded.autoSendReport);
+        await connect({ port: urlPort, token: urlToken }, true, loaded.autoSendReport, loaded);
       }
     })();
     return () => {
@@ -81,15 +118,16 @@ export default function App() {
     };
   }, []);
 
-  async function connect(next: HelperTarget, scanAfter: boolean, send = autoSend) {
+  async function connect(next: HelperTarget, scanAfter: boolean, send = autoSend, activeConfig = config) {
     setBusy(true);
     try {
       const alive = await pingHelper(next.port);
       if (!alive) throw new Error("RodTune Helper is not running on this PC.");
       setTarget(next);
       setDemoMode(false);
+      const identity = await hydrateIdentity(next, activeConfig);
       setStatus("Connected to the local helper.");
-      if (scanAfter) await runScan(next, send);
+      if (scanAfter) await runScan(next, send, identity.name, identity.key);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not connect.");
     } finally {
@@ -110,11 +148,12 @@ export default function App() {
     setBiosLeft(stillNeedsBios(next));
   }
 
-  async function runScan(active = target, send = autoSend) {
+  async function runScan(active = target, send = autoSend, name = displayName, key = historyKey) {
     if (demoMode || !active) {
       const next = structuredClone(demoReport);
       setReport(next);
       applyBaseline(next);
+      setHistoryScans(structuredClone(demoHistory));
       setStatus("Demo Mode is showing a sample gaming PC. Auto-send stays off for sample data.");
       return;
     }
@@ -126,10 +165,11 @@ export default function App() {
       setReport(next);
       setBackups(await listBackups(active));
       applyBaseline(next);
+      await persistScan(next, name, key, undoneFixes);
       setStatus(`Scan finished. Health ${next.healthScore}/100 (${next.healthGrade}).`);
       if (send && configReady) {
-        const name = await ensureReportName(next);
-        await submitReport(next, "scan", name);
+        const resolved = name.trim() || (await ensureReportName(next));
+        await submitReport(next, "scan", resolved);
       }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Scan failed.");
@@ -140,9 +180,9 @@ export default function App() {
 
   async function ensureReportName(current: ScanReport) {
     if (displayName.trim()) return displayName.trim();
-    const typed = window.prompt("Add your name or Discord handle before sending the report. Leave blank to use the PC name.");
+    const typed = window.prompt("Add your name or Discord handle before sending the report. Leave blank to use the detected name.");
     const chosen = (typed || current.pcName || "this PC").trim();
-    setDisplayName(chosen);
+    await applyChosenName(chosen, "Edited");
     return chosen;
   }
 
@@ -168,6 +208,10 @@ export default function App() {
     setBusy(true);
     try {
       const paired = await pairWithCode(port, pairingCode);
+      if (paired.historyKey) {
+        saveHistoryKey(paired.historyKey);
+        setHistoryKey(paired.historyKey);
+      }
       await connect(paired, true);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Pairing failed.");
@@ -180,6 +224,10 @@ export default function App() {
     setTarget(null);
     const next = structuredClone(demoReport);
     setReport(next);
+    setDisplayName("Demo Friend");
+    setNameSource("Discord");
+    setHistoryScans(structuredClone(demoHistory));
+    setView("dashboard");
     applyBaseline(next);
     setStatus("Demo Mode is on. This sample PC is not your hardware. Auto-send stays off for sample data.");
   }
@@ -239,6 +287,7 @@ export default function App() {
     setBusy(true);
     try {
       const result = await undoBackup(target, backupId);
+      setUndoneFixes((current) => [...current, result.message]);
       setStatus(result.message);
       await runScan(target, false);
     } catch (error) {
@@ -261,12 +310,100 @@ export default function App() {
       await cleanupHelper(target, deleteBackups);
       setTarget(null);
       setReport(null);
-      setStatus("Helper asked to shut down and remove itself.");
+      setStatus("Helper asked to shut down and remove itself. The history key stays on this PC so returning scans still match.");
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Cleanup failed.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function refreshHistory(key: string, endpoint: string) {
+    const local = loadLocalHistory(key);
+    try {
+      await syncPending(key, endpoint);
+      const remote = await listHistory(endpoint, key);
+      const merged = mergeHistory(remote.scans ?? [], local);
+      setHistoryScans(merged);
+      saveLocalHistory(key, merged);
+    } catch {
+      setHistoryScans(local);
+    }
+  }
+
+  async function syncPending(key: string, endpoint: string) {
+    const pending = loadPendingHistory(key);
+    if (pending.length === 0) return;
+    const leftover: ReportPayload[] = [];
+    for (const payload of pending) {
+      try {
+        await saveHistoryScan(endpoint, key, payload);
+      } catch {
+        leftover.push(payload);
+      }
+    }
+    savePendingHistory(key, leftover);
+  }
+
+  async function hydrateIdentity(next: HelperTarget, activeConfig: SiteConfig) {
+    const identity = await loadIdentity(next, activeConfig.discordClientId);
+    saveHistoryKey(identity.historyKey);
+    setHistoryKey(identity.historyKey);
+    const remembered = identity.savedName || loadRememberedName(identity.historyKey);
+    const name = remembered || identity.detectedName;
+    const source = remembered ? "Saved on this PC" : identity.nameSource;
+    setDisplayName(name);
+    setNameSource(source);
+    rememberName(identity.historyKey, name);
+    await refreshHistory(identity.historyKey, activeConfig.historyEndpoint || "/api/history");
+    return { key: identity.historyKey, name };
+  }
+
+  async function applyChosenName(name: string, source: string) {
+    setDisplayName(name);
+    setNameSource(source);
+    rememberName(historyKey, name);
+    if (target) {
+      try {
+        await saveHelperName(target, name);
+      } catch {
+        // Local history still keeps the chosen name.
+      }
+    }
+  }
+
+  async function persistScan(current: ScanReport, name: string, key: string | null, undone: string[]) {
+    if (!key) return;
+    const existing = loadBaseline();
+    const beforeAfter = existing ? diffBaseline(existing, current) : [];
+    const payload = { ...buildReportPayload(current, name || current.pcName || "this PC", current.appliedFixes.length ? "updated" : "scan", beforeAfter), undoneFixes: undone };
+    const local = mergeHistory([localScanFromPayload(payload)], loadLocalHistory(key));
+    saveLocalHistory(key, local);
+    setHistoryScans(local);
+    try {
+      await saveHistoryScan(config.historyEndpoint || "/api/history", key, payload);
+      await refreshHistory(key, config.historyEndpoint || "/api/history");
+    } catch {
+      savePendingHistory(key, [...loadPendingHistory(key), payload]);
+    }
+  }
+
+  async function onDeleteHistory() {
+    if (demoMode) {
+      setHistoryScans([]);
+      setStatus("Demo history cleared.");
+      return;
+    }
+    if (historyKey) {
+      try {
+        await deleteHistory(config.historyEndpoint || "/api/history", historyKey);
+      } catch {
+        // Local wipe still happens if the server is unreachable.
+      }
+      clearLocalHistory(historyKey);
+    }
+    setHistoryScans([]);
+    setStatus("History deleted from this browser and from RodTune storage for this PC key.");
   }
 
   const connected = Boolean(target) || demoMode;
@@ -287,7 +424,16 @@ export default function App() {
         </label>
       </header>
 
-      {!connected && (
+      <div className="mb-6 flex flex-wrap gap-2">
+        <button className={`rounded-lg px-4 py-2 text-sm ${view === "dashboard" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("dashboard")}>Dashboard</button>
+        <button className={`rounded-lg px-4 py-2 text-sm ${view === "history" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("history")}>History</button>
+      </div>
+
+      {view === "history" && (
+        <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => void onDeleteHistory()} />
+      )}
+
+      {view === "dashboard" && !connected && (
         <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="grid gap-4 md:grid-cols-2">
           <Card>
             <h2 className="text-lg font-semibold">What RodTune checks</h2>
@@ -302,7 +448,8 @@ export default function App() {
             <h2 className="text-lg font-semibold">Connect this PC</h2>
               <label className="mt-4 block text-sm text-zinc-300">
               Your name or Discord handle (needed before auto-send)
-              <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Name or Discord handle" />
+              <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
+              {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
             </label>
             <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
             <p className="mt-3 text-sm text-zinc-500">Double-click RodTune-Helper.exe. It opens this site already paired. If you opened the site first, enter the 6-character code from the tray tooltip.</p>
@@ -314,11 +461,12 @@ export default function App() {
               <input type="checkbox" checked={autoSend} onChange={(event) => setAutoSend(event.target.checked)} />
               Auto-send scan report to Erod
             </label>
+            <p className="mt-3 text-sm text-zinc-500">Every scan is also saved to this PC history, even if auto-send is off. You can delete that history later.</p>
           </Card>
         </motion.section>
       )}
 
-      {connected && report && (
+      {view === "dashboard" && connected && report && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
           {(diffLines.length > 0 || biosLeft.length > 0) && (
             <Card>
@@ -367,12 +515,14 @@ export default function App() {
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <label className="text-sm text-zinc-300">
                 Name or Discord handle
-                <input className="ml-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Name or Discord handle" />
+                <input className="ml-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
+                {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
               </label>
               <label className="flex items-center gap-2 text-sm text-zinc-300">
                 <input type="checkbox" checked={demoMode ? false : autoSend} disabled={demoMode} onChange={(event) => setAutoSend(event.target.checked)} />
                 Auto-send scan report to Erod
               </label>
+            <p className="mt-2 text-sm text-zinc-500">Each scan is saved to History automatically, even when auto-send is off.</p>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void runScan()}>Scan PC</button>
@@ -496,6 +646,7 @@ export default function App() {
 
           <Card>
             <h2 className="text-lg font-semibold">Done and clean up</h2>
+            <p className="mt-2 text-sm text-zinc-400">Cleanup deletes RodTune-Helper.exe. It keeps the per-PC history key and, unless you check the box below, the Undo backups.</p>
             <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
               <input type="checkbox" checked={deleteBackups} onChange={(event) => setDeleteBackups(event.target.checked)} />
               Also delete the undo backups in Local AppData

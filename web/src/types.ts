@@ -164,12 +164,41 @@ export interface ReportPayload {
   scannedAtUtc: string;
   beforeAfter: string[];
   displayStability: string;
+  undoneFixes?: string[];
+}
+
+export interface HistoryScan {
+  id: string;
+  scannedAt: string;
+  healthScore: number;
+  healthGrade: string;
+  kind: string;
+  payload: ReportPayload;
+}
+
+export interface HistoryDevice {
+  historyKey: string;
+  displayName: string;
+  latestScore: number;
+  latestGrade: string;
+  scanCount: number;
+  lastSeen: string;
+}
+
+export interface HelperIdentity {
+  historyKey: string;
+  detectedName: string;
+  nameSource: string;
+  savedName?: string | null;
 }
 
 export interface SiteConfig {
   autoSendReport: boolean;
   reportEndpoint: string;
   helperDownloadUrl: string;
+  discordClientId?: string;
+  historyEndpoint?: string;
+  adminEndpoint?: string;
 }
 
 export interface BackupItem {

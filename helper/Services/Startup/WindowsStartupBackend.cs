@@ -181,7 +181,7 @@ internal sealed class WindowsStartupBackend : IStartupBackend
             return;
         }
 
-        foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        foreach (var file in SafeFileWalk.EnumerateFiles(root))
         {
             try
             {

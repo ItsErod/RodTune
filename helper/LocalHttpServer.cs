@@ -81,9 +81,10 @@ internal sealed class LocalHttpServer : IDisposable
         using (client)
         using (var stream = client.GetStream())
         {
+            HttpRequest? request = null;
             try
             {
-                var request = await ReadRequest(stream);
+                request = await ReadRequest(stream);
                 if (request is null)
                 {
                     return;
@@ -394,7 +395,8 @@ internal sealed class LocalHttpServer : IDisposable
             {
                 try
                 {
-                    await WriteJson(stream, 500, new { error = ex.Message }, null, null);
+                    // Keep the request Origin so the browser can read the error instead of reporting a CORS failure.
+                    await WriteJson(stream, 500, new { error = "The helper hit an error: " + ex.Message }, request?.Header("Origin"), request);
                 }
                 catch
                 {

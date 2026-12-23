@@ -18,6 +18,7 @@ public sealed class ReportPayload
     public List<string> Issues { get; set; } = [];
     public List<string> AppliedFixes { get; set; } = [];
     public string ScannedAtUtc { get; set; } = "";
+    public string DisplayStability { get; set; } = "";
 }
 
 public static class ReportPayloadFactory
@@ -43,7 +44,8 @@ public static class ReportPayloadFactory
                 .Select(f => PrivacySanitizer.Sanitize(f.Title))
                 .ToList(),
             AppliedFixes = report.AppliedFixes.Select(PrivacySanitizer.Sanitize).ToList(),
-            ScannedAtUtc = report.ScannedAtUtc.UtcDateTime.ToString("o")
+            ScannedAtUtc = report.ScannedAtUtc.UtcDateTime.ToString("o"),
+            DisplayStability = PrivacySanitizer.Sanitize($"TDR {report.DisplayStability.TdrCount}, NVIDIA {report.DisplayStability.NvidiaDriverErrorCount}, AMD {report.DisplayStability.AmdDriverErrorCount}, Kernel-Power {report.DisplayStability.KernelPowerCount}, latest {report.DisplayStability.MostRecentUtc ?? "none"}")
         };
 
         if (payload.Issues.Count == 0)

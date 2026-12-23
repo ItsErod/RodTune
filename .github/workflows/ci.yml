@@ -73,3 +73,15 @@ jobs:
       - name: Build web UI
         working-directory: web
         run: npm run build
+
+      - name: Upload helper artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RodTune-Helper
+          path: publish/RodTune-Helper.exe
+
+      - name: Upload web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RodTune-web
+          path: web/dist

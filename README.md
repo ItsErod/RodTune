@@ -77,7 +77,7 @@ dotnet publish helper/RodTune.Helper.csproj -c Release -r win-x64 --self-contain
 .\publish\RodTune-Helper.exe --local-url http://localhost:5173
 ```
 
-Cloudflare Pages should build `web`, publish `web/dist`, and keep `functions/` at the repo root. Set `REPORT_WEBHOOK_URL` and optional `REPORT_WEBHOOK_SECRET` in the Pages project.
+Cloudflare Pages should build `web`, publish `web/dist`, and keep `functions/` at the repo root. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.
 
 ## License
 

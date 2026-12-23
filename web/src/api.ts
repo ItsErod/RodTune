@@ -81,7 +81,10 @@ export function cleanupHelper(target: HelperTarget, deleteBackups: boolean) {
 
 export async function loadConfig(): Promise<SiteConfig> {
   try {
-    const response = await fetch("/config.json");
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 1500);
+    const response = await fetch("/config.json", { signal: controller.signal });
+    window.clearTimeout(timer);
     if (response.ok) {
       return (await response.json()) as SiteConfig;
     }

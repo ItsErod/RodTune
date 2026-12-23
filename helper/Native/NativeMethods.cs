@@ -5,6 +5,11 @@ namespace RodTune.Native;
 internal static class NativeMethods
 {
     public const int EnumCurrentSettings = -1;
+    public const int DispChangeSuccessful = 0;
+    public const uint CdsUpdateRegistry = 0x00000001;
+    public const int DisplayDevicePrimary = 0x4;
+    public const int DisplayDeviceAttached = 0x1;
+    public const int DisplayDeviceMirroring = 0x8;
     public const uint SpiGetMouse = 0x0003;
     public const uint SpiSetMouse = 0x0004;
     public const uint SpifUpdateIniFile = 0x01;
@@ -18,6 +23,9 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool EnumDisplaySettings(string? deviceName, int modeNum, ref DevMode devMode);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int ChangeDisplaySettingsEx(string lpszDeviceName, ref DevMode lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, int[] pvParam, uint fWinIni);

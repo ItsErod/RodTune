@@ -25,6 +25,7 @@ public sealed class HardwareScanner
         ScanWindows(report);
         ScanStartup(report);
         ScanGameLibraries(report);
+        ExtraScanner.Scan(report);
         ReportAnalyzer.Apply(report);
         return report;
     }
@@ -130,7 +131,8 @@ public sealed class HardwareScanner
         if (discrete is not null)
         {
             report.Hardware.GpuName = discrete.Description;
-            report.Hardware.GpuVramGb = discrete.DedicatedVideoMemory / (1024d * 1024d * 1024d);
+            report.Hardware.GpuVramMib = (int)Math.Round(discrete.DedicatedVideoMemory / (1024d * 1024d));
+            report.Hardware.GpuVramGb = HardwareRules.RoundVramGb(discrete.DedicatedVideoMemory / (1024d * 1024d * 1024d));
         }
 
         foreach (var gpu in Wmi.Query("SELECT Name, AdapterRAM, DriverVersion, DriverDate FROM Win32_VideoController"))
@@ -139,6 +141,15 @@ public sealed class HardwareScanner
             if (name.Contains("Microsoft Basic", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
+            }
+
+            if (DisplayProbe.LooksLikeIntegratedGpu(name))
+            {
+                report.Hardware.HasIntegratedGpu = true;
+            }
+            else
+            {
+                report.Hardware.HasDiscreteGpu = true;
             }
 
             if (string.IsNullOrWhiteSpace(report.Hardware.GpuName) || report.Hardware.GpuName == "Unknown GPU")
@@ -156,7 +167,8 @@ public sealed class HardwareScanner
 
                 if (ram > 0)
                 {
-                    report.Hardware.GpuVramGb = ram / (1024d * 1024d * 1024d);
+                    report.Hardware.GpuVramMib = (int)Math.Round(ram / (1024d * 1024d));
+                    report.Hardware.GpuVramGb = HardwareRules.RoundVramGb(ram / (1024d * 1024d * 1024d));
                 }
             }
 
@@ -209,15 +221,15 @@ public sealed class HardwareScanner
                 report.Hardware.ResizableBarDisabled = !enabled;
                 return;
             }
-        }
 
-        var bar1 = ProcessRunner.Run("nvidia-smi", "--query-gpu=bar1.total --format=csv,noheader,nounits");
-        if (double.TryParse(bar1.Trim().Split('\n')[0].Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var barMb) && barMb > 0)
-        {
-            var enabled = barMb > 512;
-            report.Hardware.ResizableBarStatus = enabled ? "Enabled" : "Disabled";
-            report.Hardware.ResizableBarDisabled = !enabled;
-            return;
+            var bar1Mib = HardwareRules.ParseBar1TotalMib(smi);
+            var classified = bar1Mib is null ? null : HardwareRules.ClassifyReBarFromBar1Mib(bar1Mib.Value, report.Hardware.GpuVramMib);
+            if (classified is not null)
+            {
+                report.Hardware.ResizableBarStatus = classified.Value ? "Enabled" : "Disabled";
+                report.Hardware.ResizableBarDisabled = !classified.Value;
+                return;
+            }
         }
 
         const string classPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -245,45 +257,10 @@ public sealed class HardwareScanner
 
     private static void ScanMonitors(ScanReport report)
     {
-        var adapter = new NativeMethods.DisplayDevice { cb = MarshalSize<NativeMethods.DisplayDevice>() };
-        for (uint i = 0; NativeMethods.EnumDisplayDevices(null, i, ref adapter, 0); i++)
+        report.Hardware.Monitors = DisplayProbe.Scan();
+        foreach (var monitor in report.Hardware.Monitors)
         {
-            const int attached = 0x1;
-            if ((adapter.StateFlags & attached) == 0)
-            {
-                adapter.cb = MarshalSize<NativeMethods.DisplayDevice>();
-                continue;
-            }
-
-            var monitor = new NativeMethods.DisplayDevice { cb = MarshalSize<NativeMethods.DisplayDevice>() };
-            NativeMethods.EnumDisplayDevices(adapter.DeviceName, 0, ref monitor, 0);
-            var name = string.IsNullOrWhiteSpace(monitor.DeviceString) ? adapter.DeviceString : monitor.DeviceString;
-
-            var current = new NativeMethods.DevMode { dmSize = (short)MarshalSize<NativeMethods.DevMode>() };
-            NativeMethods.EnumDisplaySettings(adapter.DeviceName, NativeMethods.EnumCurrentSettings, ref current);
-
-            var maxHz = current.dmDisplayFrequency;
-            var mode = new NativeMethods.DevMode { dmSize = (short)MarshalSize<NativeMethods.DevMode>() };
-            for (var m = 0; NativeMethods.EnumDisplaySettings(adapter.DeviceName, m, ref mode); m++)
-            {
-                if (mode.dmPelsWidth == current.dmPelsWidth &&
-                    mode.dmPelsHeight == current.dmPelsHeight &&
-                    mode.dmDisplayFrequency > maxHz)
-                {
-                    maxHz = mode.dmDisplayFrequency;
-                }
-
-                mode.dmSize = (short)MarshalSize<NativeMethods.DevMode>();
-            }
-
-            report.Hardware.Monitors.Add(new MonitorInfo
-            {
-                Name = string.IsNullOrWhiteSpace(name) ? $"Display {i + 1}" : name,
-                CurrentHz = current.dmDisplayFrequency,
-                MaxHz = maxHz
-            });
-
-            adapter.cb = MarshalSize<NativeMethods.DisplayDevice>();
+            monitor.ConnectedToIntegratedGpu = monitor.ConnectedToIntegratedGpu && report.Hardware.HasDiscreteGpu;
         }
     }
 

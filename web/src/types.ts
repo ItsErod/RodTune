@@ -10,13 +10,19 @@ export type FixKind =
   | "CleanCaches"
   | "AddDefenderExclusions"
   | "DisableStartupApps"
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  | "SetMonitorMaxHz"
+  | "DisableEthernetPowerSaving"
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
 
 export interface MonitorInfo {
   name: string;
+  deviceName?: string;
+  adapterName?: string;
+  isPrimary: boolean;
   currentHz: number;
   maxHz: number;
   stuckBelowMax: boolean;
+  connectedToIntegratedGpu?: boolean;
 }
 
 export interface DriveInfoSnapshot {
@@ -26,6 +32,7 @@ export interface DriveInfoSnapshot {
   freeGb: number;
   totalGb: number;
   isSystemDrive: boolean;
+  mediaType?: string;
 }
 
 export interface Finding {
@@ -43,11 +50,14 @@ export interface GuideCard {
   id: string;
   title: string;
   body: string;
+  selectedVendor?: string;
+  vendors?: { id: string; label: string; body: string }[];
 }
 
 export interface StartupApp {
   id: string;
   displayName: string;
+  valueName: string;
   location: string;
   hive: string;
   isOffender: boolean;
@@ -73,6 +83,7 @@ export interface ScanReport {
     xmpLikelyOff: boolean;
     gpuName: string;
     gpuVramGb: number;
+    gpuVramMib?: number;
     gpuDriverVersion: string;
     gpuDriverDate: string;
     resizableBarStatus: string;
@@ -91,13 +102,44 @@ export interface ScanReport {
     hagsEnabled: boolean | null;
     gameDvrEnabled: boolean;
     mouseAccelerationEnabled: boolean;
+    vrrEnabled?: boolean | null;
   };
   findings: Finding[];
   guides: GuideCard[];
   startupApps: StartupApp[];
+  detectedGames?: DetectedGame[];
+  gameTips?: GameTip[];
+  overlays?: OverlayProcess[];
+  thermals?: { gpuCelsius?: number | null; cpuCelsius?: number | null; gpuSource: string; cpuSource: string };
+  network?: { adapterName: string; adapterType: string; linkSpeed: string; dnsServers: string[]; dnsLabel: string; energyEfficientEthernetEnabled: boolean; realtekGaming25GbE?: boolean };
+  pcie?: { currentWidth?: number | null; maxWidth?: number | null; currentGeneration?: number | null; maxGeneration?: number | null; belowMaxLink: boolean };
+  uptime?: { hours: number; needsRestart: boolean };
+  displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; readable: boolean };
+  biosVendor?: string;
   healthScore: number;
   healthGrade: string;
   appliedFixes: string[];
+}
+
+export interface DetectedGame {
+  id: string;
+  name: string;
+  driveLetter: string;
+  mediaType: string;
+  onHdd: boolean;
+}
+
+export interface GameTip {
+  gameId: string;
+  gameName: string;
+  tips: string[];
+}
+
+export interface OverlayProcess {
+  name: string;
+  processName: string;
+  note: string;
+  safeToClose: boolean;
 }
 
 export interface ReportPayload {
@@ -113,6 +155,8 @@ export interface ReportPayload {
   issues: string[];
   appliedFixes: string[];
   scannedAtUtc: string;
+  beforeAfter: string[];
+  displayStability: string;
 }
 
 export interface SiteConfig {

@@ -1,8 +1,10 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using RodTune.Core.Models;
 
 namespace RodTune.Core.Analysis;
 
-public static class HardwareRules
+public static partial class HardwareRules
 {
     public static bool IsXmpLikelyOff(string ramType, int configuredMhz)
     {
@@ -21,7 +23,6 @@ public static class HardwareRules
             return configuredMhz <= 2666;
         }
 
-        // Unknown type: treat JEDEC-like desktop clocks as a likely profile miss.
         return configuredMhz <= 2666;
     }
 
@@ -38,15 +39,18 @@ public static class HardwareRules
         };
     }
 
-    public static bool MonitorStuckAtLowRefresh(int currentHz, int maxHz)
+    public static bool MonitorStuckBelowMax(int currentHz, int maxHz)
     {
-        if (maxHz >= 120 && currentHz > 0 && currentHz <= 60)
+        if (currentHz <= 0 || maxHz <= 0)
         {
-            return true;
+            return false;
         }
 
-        return maxHz >= 120 && currentHz > 0 && currentHz + 10 < maxHz;
+        return currentHz + 1 < maxHz;
     }
+
+    public static bool MonitorStuckAtLowRefresh(int currentHz, int maxHz) =>
+        MonitorStuckBelowMax(currentHz, maxHz);
 
     public static bool IsLowFreeSpace(double freePercent) => freePercent < 15.0;
 
@@ -96,5 +100,74 @@ public static class HardwareRules
         } while (value >= 1024 && unit < units.Length - 1);
 
         return $"{value:0.##} {units[unit]}";
+    }
+
+    public static double BytesToMib(long bytes) => bytes / (1024d * 1024d);
+
+    public static double RoundVramGb(double gib)
+    {
+        int[] tiers = [4, 6, 8, 10, 11, 12, 16, 20, 24, 32, 48];
+        foreach (var tier in tiers)
+        {
+            if (Math.Abs(gib - tier) <= 0.5)
+            {
+                return tier;
+            }
+        }
+
+        return Math.Round(gib, 1);
+    }
+
+    public static double? ParseBar1TotalMib(string? nvidiaSmiQuery)
+    {
+        if (string.IsNullOrWhiteSpace(nvidiaSmiQuery))
+        {
+            return null;
+        }
+
+        var section = Regex.Match(
+            nvidiaSmiQuery,
+            @"BAR1 Memory Usage\s*(.*?)(?:\r?\n\s*\r?\n|\r?\n[A-Z][^\r\n]*\r?\n|$)",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        var haystack = section.Success ? section.Groups[1].Value : nvidiaSmiQuery;
+        var total = Regex.Match(haystack, @"Total\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", RegexOptions.IgnoreCase);
+        if (!total.Success)
+        {
+            return null;
+        }
+
+        return double.Parse(total.Groups[1].Value, CultureInfo.InvariantCulture);
+    }
+
+    public static bool? ClassifyReBarFromBar1Mib(double bar1Mib, double vramMib)
+    {
+        if (bar1Mib <= 0)
+        {
+            return null;
+        }
+
+        if (bar1Mib >= 1024 || (vramMib > 0 && bar1Mib >= vramMib / 2d))
+        {
+            return true;
+        }
+
+        if (bar1Mib <= 512)
+        {
+            return false;
+        }
+
+        return null;
+    }
+
+    public static int NormalizeHz(int hz) => hz is > 1 ? hz : 0;
+
+    public static int HzFromRational(uint numerator, uint denominator)
+    {
+        if (numerator == 0 || denominator == 0)
+        {
+            return 0;
+        }
+
+        return (int)Math.Round(numerator / (double)denominator);
     }
 }

@@ -1,9 +1,4 @@
-import { deliverReport, validateAndSanitize } from "../reportShared";
-
-type Env = {
-  REPORT_WEBHOOK_URL?: string;
-  REPORT_WEBHOOK_SECRET?: string;
-};
+import { deliverReport, validateAndSanitize, type ReportEnv } from "../reportShared";
 
 const ALLOWED_ORIGINS = [/^https:\/\/rodtune\.erod\.dev$/i, /^http:\/\/localhost(:\d+)?$/i, /^http:\/\/127\.0\.0\.1(:\d+)?$/i];
 
@@ -21,7 +16,7 @@ export async function onRequestOptions(context: { request: Request }): Promise<R
   return new Response(null, { status: 204, headers: corsHeaders(context.request.headers.get("Origin")) });
 }
 
-export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
+export async function onRequestPost(context: { request: Request; env: ReportEnv }): Promise<Response> {
   const origin = context.request.headers.get("Origin");
   const headers = { ...corsHeaders(origin), "Content-Type": "application/json" };
   const raw = await context.request.text();
@@ -31,7 +26,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
   }
 
   try {
-    const result = await deliverReport(checked.payload, context.env.REPORT_WEBHOOK_URL, context.env.REPORT_WEBHOOK_SECRET);
+    const result = await deliverReport(checked.payload, context.env);
     return new Response(JSON.stringify({ ok: true, ...result }), { status: 200, headers });
   } catch {
     return new Response(

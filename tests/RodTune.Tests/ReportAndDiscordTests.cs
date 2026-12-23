@@ -57,7 +57,7 @@ public class ReportAndDiscordTests
         Assert.True(AntiCheatGuard.IsProtected("BEService"));
         Assert.False(StartupCatalog.TryMatchOffender("vgtray", "C:\\Riot Vanguard\\vgtray.exe", out _));
         Assert.True(StartupCatalog.TryMatchOffender("OneDrive", "OneDrive.exe", out var label));
-        Assert.Equal("OneDrive", label);
+        Assert.Equal("Microsoft OneDrive", label);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using RodTune.Core.Formatting;
 using RodTune.Core.Models;
+using RodTune.Core.Safety;
 using RodTune.Core.Security;
 using Xunit;
 
@@ -27,6 +28,28 @@ public class SecurityAndReportTests
         Assert.DoesNotContain("O", code);
         Assert.True(Pairing.FixedEquals(code, code));
         Assert.False(Pairing.FixedEquals(code, "XXXXXX"));
+    }
+
+    [Fact]
+    public void BiosVendorDetectsAsusAndOem()
+    {
+        Assert.Equal("asus", BiosCatalog.DetectVendor("ASUSTeK COMPUTER INC.", "ROG STRIX B650"));
+        Assert.Equal("oem", BiosCatalog.DetectVendor("LENOVO", "Legion"));
+        Assert.Contains(BiosCatalog.GuidesFor("xmp"), g => g.Id == "msi");
+    }
+
+    [Fact]
+    public void GameAndOverlayCatalogsMatchKnownNames()
+    {
+        Assert.True(GameCatalog.TryMatch("VALORANT", out var id, out var name));
+        Assert.Equal("valorant", id);
+        Assert.Equal("Valorant", name);
+        Assert.Contains(GameCatalog.TipsFor("fortnite"), tip => tip.Contains("Pre-download Streamed Assets"));
+        Assert.Contains(GameCatalog.TipsFor("fortnite"), tip => tip.Contains("Realtek Gaming 2.5GbE"));
+        Assert.True(OverlayCatalog.TryMatch("wallpaper64", out var overlay, out _, out var safe));
+        Assert.Equal("Wallpaper Engine", overlay);
+        Assert.True(safe);
+        Assert.False(OverlayCatalog.TryMatch("vgc", out _, out _, out _));
     }
 
     [Fact]

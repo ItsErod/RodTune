@@ -1,7 +1,7 @@
 import { sanitizeText } from "./privacy";
 import type { ReportPayload, ScanReport } from "./types";
 
-export function buildReportPayload(report: ScanReport, displayName: string, kind: "scan" | "updated"): ReportPayload {
+export function buildReportPayload(report: ScanReport, displayName: string, kind: "scan" | "updated", beforeAfter: string[] = []): ReportPayload {
   const hw = report.hardware;
   const issues = report.findings
     .filter((finding) => severityRank(finding.severity) >= 2)
@@ -15,13 +15,15 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
     healthScore: report.healthScore,
     healthGrade: report.healthGrade,
     cpu: sanitizeText(`${hw.cpuName} (${hw.cpuCores}c/${hw.cpuThreads}t)`),
-    gpu: sanitizeText(`${hw.gpuName} (${hw.gpuVramGb.toFixed(1)} GB, driver ${hw.gpuDriverVersion})`),
+    gpu: sanitizeText(`${hw.gpuName} (${Math.round(hw.gpuVramGb)} GB, driver ${hw.gpuDriverVersion})`),
     ram: sanitizeText(`${hw.totalRamGb.toFixed(1)} GB ${hw.ramType} @ ${hw.ramConfiguredMhz} MHz${hw.xmpLikelyOff ? " (XMP/EXPO likely off)" : ""}`),
     powerPlan: sanitizeText(hw.powerPlanName),
-    monitors: hw.monitors.map((monitor) => sanitizeText(`${monitor.name} ${monitor.currentHz} Hz, max ${monitor.maxHz} Hz`)),
+    monitors: hw.monitors.map((monitor) => sanitizeText(`${monitor.name}${monitor.isPrimary ? " (primary)" : ""} ${monitor.currentHz} Hz, max ${monitor.maxHz} Hz`)),
     issues: issues.length ? issues : ["None. This PC looks healthy for gaming."],
     appliedFixes: report.appliedFixes.map(sanitizeText),
-    scannedAtUtc: report.scannedAtUtc
+    scannedAtUtc: report.scannedAtUtc,
+    beforeAfter: beforeAfter.map(sanitizeText),
+    displayStability: sanitizeText(`TDR ${report.displayStability?.tdrCount ?? 0}, NVIDIA ${report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD ${report.displayStability?.amdDriverErrorCount ?? 0}, Kernel-Power ${report.displayStability?.kernelPowerCount ?? 0}, latest ${report.displayStability?.mostRecentUtc ?? "none"}`)
   };
 }
 
@@ -40,7 +42,13 @@ export function payloadMarkdown(payload: ReportPayload): string {
     ...payload.issues.map((issue) => `- ${issue}`),
     "",
     "**Fixed this session**",
-    ...(payload.appliedFixes.length ? payload.appliedFixes.map((fix) => `- ${fix}`) : ["- Nothing applied yet"])
+    ...(payload.appliedFixes.length ? payload.appliedFixes.map((fix) => `- ${fix}`) : ["- Nothing applied yet"]),
+    "",
+    "**Before and after**",
+    ...(payload.beforeAfter.length ? payload.beforeAfter.map((line) => `- ${line}`) : ["- No baseline yet"]),
+    "",
+    "**Display and driver stability**",
+    payload.displayStability
   ].join("\n");
 }
 

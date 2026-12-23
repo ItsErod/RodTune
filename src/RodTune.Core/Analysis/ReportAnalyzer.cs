@@ -19,6 +19,13 @@ public static class ReportAnalyzer
         AnalyzeWindows(report);
         AnalyzeStartup(report);
         AnalyzeDefender(report);
+        AnalyzePcieAndCable(report);
+        AnalyzeThermals(report);
+        AnalyzeNetwork(report);
+        AnalyzeGames(report);
+        AnalyzeOverlays(report);
+        AnalyzeUptime(report);
+        AnalyzeDisplayStability(report);
         AddHardwareGuides(report);
 
         report.HealthScore = HealthScorer.Score(report.Findings);
@@ -111,7 +118,7 @@ public static class ReportAnalyzer
         }
         else
         {
-            report.Findings.Add(Good("gpu-ok", "GPU", $"{hw.GpuName} with {hw.GpuVramGb:0.#} GB VRAM, driver {hw.GpuDriverVersion}.", "GPU"));
+            report.Findings.Add(Good("gpu-ok", "GPU", $"{hw.GpuName} with {hw.GpuVramGb:0} GB VRAM ({hw.GpuVramMib} MiB), driver {hw.GpuDriverVersion}.", "GPU"));
         }
     }
 
@@ -125,15 +132,16 @@ public static class ReportAnalyzer
                 report.Findings.Add(new Finding
                 {
                     Id = $"monitor-{monitor.Name}",
-                    Title = $"{monitor.Name} is not using its full refresh rate",
-                    Detail = $"This display supports {monitor.MaxHz} Hz but Windows is currently set to {monitor.CurrentHz} Hz. A 120 Hz or faster panel stuck at 60 Hz makes every game feel worse, even if FPS is high.",
+                    Title = $"{monitor.Name}{(monitor.IsPrimary ? " (primary)" : "")} is not using its full refresh rate",
+                    Detail = $"This display supports {monitor.MaxHz} Hz but Windows is currently set to {monitor.CurrentHz} Hz. RodTune can set it to the highest rate at the current resolution, and Undo restores the previous mode.",
                     Severity = FindingSeverity.ActionNeeded,
+                    Fix = FixKind.SetMonitorMaxHz,
                     Category = "Display"
                 });
             }
             else if (monitor.CurrentHz > 0)
             {
-                report.Findings.Add(Good($"monitor-ok-{monitor.Name}", monitor.Name, $"Running at {monitor.CurrentHz} Hz (max detected {monitor.MaxHz} Hz).", "Display"));
+                report.Findings.Add(Good($"monitor-ok-{monitor.Name}", $"{monitor.Name}{(monitor.IsPrimary ? " (primary)" : "")}", $"Running at {monitor.CurrentHz} Hz (max detected {monitor.MaxHz} Hz).", "Display"));
             }
         }
     }
@@ -248,6 +256,22 @@ public static class ReportAnalyzer
             report.Findings.Add(Good("game-dvr-ok", "Game DVR", "Background recording is off.", "Windows"));
         }
 
+        if (win.VrrEnabled == false)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "vrr",
+                Title = "Windows Variable Refresh Rate is off",
+                Detail = "VRR can smooth frame pacing on a compatible monitor. Turning it on is a Windows graphics setting.",
+                Severity = FindingSeverity.Info,
+                Category = "Display"
+            });
+        }
+        else if (win.VrrEnabled == true)
+        {
+            report.Findings.Add(Good("vrr-ok", "Variable Refresh Rate", "Windows VRR optimization is on.", "Display"));
+        }
+
         if (win.MouseAccelerationEnabled)
         {
             report.Findings.Add(new Finding
@@ -280,7 +304,7 @@ public static class ReportAnalyzer
             if (StartupCatalog.TryMatchOffender(app.DisplayName, app.Command, out var label))
             {
                 app.IsOffender = true;
-                app.DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) ? label : app.DisplayName;
+                app.DisplayName = label;
             }
         }
 
@@ -346,27 +370,248 @@ public static class ReportAnalyzer
         }
     }
 
+    private static void AnalyzePcieAndCable(ScanReport report)
+    {
+        foreach (var monitor in report.Hardware.Monitors.Where(m => m.ConnectedToIntegratedGpu))
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = $"cable-{monitor.Name}",
+                Title = $"{monitor.Name} looks plugged into the integrated GPU",
+                Detail = "A discrete GPU is present, but this display appears to be driven by the iGPU. Plug the cable into the graphics card ports, not the motherboard video ports.",
+                Severity = FindingSeverity.ActionNeeded,
+                Category = "Display"
+            });
+        }
+
+        if (report.Pcie.BelowMaxLink)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "pcie",
+                Title = "GPU PCIe link is below the maximum width",
+                Detail = $"The GPU is running at x{report.Pcie.CurrentWidth} Gen {report.Pcie.CurrentGeneration}, while the card supports x{report.Pcie.MaxWidth} Gen {report.Pcie.MaxGeneration}. Reseat the card in the top x16 slot if this is a desktop.",
+                Severity = FindingSeverity.Warning,
+                Category = "GPU"
+            });
+        }
+        else if (report.Pcie.CurrentWidth is > 0)
+        {
+            report.Findings.Add(Good("pcie-ok", "PCIe link", $"GPU link is x{report.Pcie.CurrentWidth} Gen {report.Pcie.CurrentGeneration}.", "GPU"));
+        }
+    }
+
+    private static void AnalyzeThermals(ScanReport report)
+    {
+        var gpu = report.Thermals.GpuCelsius;
+        var cpu = report.Thermals.CpuCelsius;
+        if (gpu is >= 65)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "gpu-temp",
+                Title = "GPU idle temperature looks high",
+                Detail = $"GPU temperature is {gpu:0.#} C. Idle temps at or above 65 C can mean dust, a weak fan curve, dry paste, or a cooler problem.",
+                Severity = FindingSeverity.Warning,
+                Category = "Thermals"
+            });
+        }
+
+        if (cpu is >= 75)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "cpu-temp",
+                Title = "CPU temperature looks high",
+                Detail = $"CPU temperature is {cpu:0.#} C. Temps at or above 75 C at idle can mean dust, a bad fan curve, dry paste, or a dead AIO pump.",
+                Severity = FindingSeverity.Warning,
+                Category = "Thermals"
+            });
+        }
+
+        if (gpu is null && cpu is null)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "temps-na",
+                Title = "Temperatures were not readable",
+                Detail = "RodTune shows N/A when Windows blocks CPU temperature without a driver, and when no GPU sensor is available.",
+                Severity = FindingSeverity.Info,
+                Category = "Thermals"
+            });
+        }
+    }
+
+    private static void AnalyzeNetwork(ScanReport report)
+    {
+        var net = report.Network;
+        if (net.AdapterType == "Wi-Fi")
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "wifi",
+                Title = "This PC is gaming on Wi-Fi",
+                Detail = $"Active adapter {net.AdapterName} is Wi-Fi at {net.LinkSpeed}. Ethernet is more stable for competitive 1% lows.",
+                Severity = FindingSeverity.Warning,
+                Category = "Network"
+            });
+        }
+        else if (net.AdapterType == "Ethernet")
+        {
+            report.Findings.Add(Good("eth-ok", "Network", $"Ethernet {net.AdapterName} at {net.LinkSpeed}. DNS: {net.DnsLabel}.", "Network"));
+        }
+
+        if (net.RealtekGaming25GbE && report.DetectedGames.Any(g => g.Id == "fortnite"))
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "realtek-fortnite",
+                Title = "Realtek Gaming 2.5GbE can stutter Fortnite",
+                Detail = "This PC has a Realtek Gaming 2.5GbE Family Controller and Fortnite. Updating that NIC driver and disabling Energy-Efficient Ethernet fixes a well-known Fortnite stutter bug.",
+                Severity = FindingSeverity.Warning,
+                Fix = net.EnergyEfficientEthernetEnabled ? FixKind.DisableEthernetPowerSaving : FixKind.None,
+                RequiresAdmin = net.EnergyEfficientEthernetEnabled,
+                Category = "Network"
+            });
+        }
+
+        if (net.EnergyEfficientEthernetEnabled)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "eee",
+                Title = "Energy-Efficient Ethernet is on",
+                Detail = "EEE or Green Ethernet can add latency spikes. RodTune can turn it off and restore the previous value later.",
+                Severity = FindingSeverity.Warning,
+                Fix = FixKind.DisableEthernetPowerSaving,
+                RequiresAdmin = true,
+                Category = "Network"
+            });
+        }
+    }
+
+    private static void AnalyzeGames(ScanReport report)
+    {
+        foreach (var game in report.DetectedGames.Where(g => g.OnHdd))
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = $"hdd-{game.Id}",
+                Title = $"{game.Name} is installed on a mechanical HDD",
+                Detail = $"{game.Name} is on {game.DriveLetter} ({game.MediaType}). Moving competitive games to an SSD reduces hitching and load stutter.",
+                Severity = FindingSeverity.Warning,
+                Category = "Games"
+            });
+        }
+    }
+
+    private static void AnalyzeOverlays(ScanReport report)
+    {
+        if (report.Overlays.Count == 0)
+        {
+            return;
+        }
+
+        var names = string.Join(", ", report.Overlays.Select(o => o.Name));
+        report.Findings.Add(new Finding
+        {
+            Id = "overlays",
+            Title = "Background overlays or companion apps are running",
+            Detail = $"{names}. Most of these are safe to close while gaming. Anti-cheat services are never listed.",
+            Severity = FindingSeverity.Warning,
+            Category = "Windows"
+        });
+    }
+
+    private static void AnalyzeUptime(ScanReport report)
+    {
+        if (!report.Uptime.NeedsRestart)
+        {
+            return;
+        }
+
+        report.Findings.Add(new Finding
+        {
+            Id = "uptime",
+            Title = "Windows has been up for 3 days or more",
+            Detail = $"Uptime is {report.Uptime.Hours:0.#} hours. Windows Shut Down uses Fast Startup by default and does not fully reset the kernel. Click Restart to clear weird frame-time stutter.",
+            Severity = FindingSeverity.Warning,
+            Category = "Windows"
+        });
+    }
+
+    private static void AnalyzeDisplayStability(ScanReport report)
+    {
+        var stability = report.DisplayStability;
+        var mismatchedHz = report.Hardware.Monitors.Select(m => m.CurrentHz).Where(hz => hz > 0).Distinct().Count() > 1;
+        if (!stability.Readable)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "display-stability-na",
+                Title = "Display driver history could not be read",
+                Detail = "RodTune could not read the Windows System event log for the last 14 days.",
+                Severity = FindingSeverity.Info,
+                Category = "Display"
+            });
+            return;
+        }
+
+        var recent = string.IsNullOrWhiteSpace(stability.MostRecentUtc) ? "none" : stability.MostRecentUtc;
+        if (stability.DriverHangCount > 0 || stability.KernelPowerCount > 0)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "display-stability",
+                Title = "Display or driver hangs showed up in the last 14 days",
+                Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Unexpected shutdowns: {stability.KernelPowerCount}. Most recent: {recent}.",
+                Severity = FindingSeverity.Warning,
+                Category = "Display"
+            });
+        }
+        else
+        {
+            report.Findings.Add(Good("display-stability-ok", "Display and driver stability", $"No TDR, NVIDIA, AMD, or Kernel-Power 41 events in the last 14 days.", "Display"));
+        }
+
+        if (stability.DriverHangCount > 0 || mismatchedHz)
+        {
+            report.Guides.Add(new GuideCard
+            {
+                Id = "guide-ddu",
+                Title = "Display Freeze and DDU Guide",
+                Body = "If the screen freezes, press Win + Ctrl + Shift + B to reset the graphics driver without unplugging DisplayPort. For a clean driver install, boot Safe Mode, run Display Driver Uninstaller (DDU), then install a fresh NVIDIA, AMD, or Intel driver. Use a VESA-certified DisplayPort cable, and turn off Discord or Chrome hardware acceleration if a secondary monitor hitches."
+            });
+        }
+    }
+
+    private static GuideCard BiosGuide(string id, string title, string topic, string vendor)
+    {
+        var vendors = BiosCatalog.GuidesFor(topic)
+            .Select(v => new BiosVendorGuide { Id = v.Id, Label = v.Label, Body = v.Body })
+            .ToList();
+        var selected = vendors.FirstOrDefault(v => v.Id == vendor) ?? vendors.LastOrDefault();
+        return new GuideCard
+        {
+            Id = id,
+            Title = title,
+            SelectedVendor = selected?.Id ?? "generic",
+            Body = selected?.Body ?? "",
+            Vendors = vendors
+        };
+    }
+
     private static void AddHardwareGuides(ScanReport report)
     {
         var hw = report.Hardware;
         if (hw.XmpLikelyOff)
         {
-            report.Guides.Add(new GuideCard
-            {
-                Id = "guide-xmp",
-                Title = "Enable XMP or EXPO in BIOS",
-                Body = "Restart, enter BIOS (usually Del or F2), find XMP on Intel or EXPO / DOCP on AMD, enable the profile that matches your kit, save, and reboot. RodTune never writes BIOS settings."
-            });
+            report.Guides.Add(BiosGuide("guide-xmp", "Enable XMP or EXPO in BIOS", "xmp", report.BiosVendor));
         }
 
         if (hw.ResizableBarDisabled || string.Equals(hw.ResizableBarStatus, "Unknown", StringComparison.OrdinalIgnoreCase))
         {
-            report.Guides.Add(new GuideCard
-            {
-                Id = "guide-rebar",
-                Title = "Enable Resizable BAR and Above 4G Decoding",
-                Body = "In BIOS, turn on Above 4G Decoding and Resizable BAR (sometimes called Smart Access Memory or Re-Size BAR). Then confirm in the GPU control panel. RodTune does not change firmware."
-            });
+            report.Guides.Add(BiosGuide("guide-rebar", "Enable Resizable BAR and Above 4G Decoding", "rebar", report.BiosVendor));
         }
 
         if (hw.Monitors.Any(m => m.StuckBelowMax))
@@ -401,12 +646,9 @@ public static class ReportAnalyzer
             var x3d = hw.IsX3D
                 ? " On X3D chips, keep the latest chipset driver and avoid aggressive undervolts until the system is stable."
                 : "";
-            report.Guides.Add(new GuideCard
-            {
-                Id = "guide-ryzen",
-                Title = "Ryzen Curve Optimizer tip",
-                Body = "If you already enabled EXPO and still see uneven 1% lows, a mild negative Curve Optimizer offset in BIOS can help some Ryzen CPUs hold boost clocks. Change one step at a time and test stability. RodTune never writes these values." + x3d
-            });
+            var curve = BiosGuide("guide-ryzen", "Ryzen Curve Optimizer tip", "curve", report.BiosVendor);
+            curve.Body += x3d;
+            report.Guides.Add(curve);
         }
     }
 

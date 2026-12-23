@@ -11,6 +11,8 @@ export type ReportPayload = {
   issues?: string[];
   appliedFixes?: string[];
   scannedAtUtc?: string;
+  beforeAfter?: string[];
+  displayStability?: string;
 };
 
 const MAX_BYTES = 32_768;
@@ -65,7 +67,9 @@ export function validateAndSanitize(raw: string): { ok: true; payload: Required<
     monitors: sanitizeList(parsed.monitors, 8),
     issues: sanitizeList(parsed.issues, 8),
     appliedFixes: sanitizeList(parsed.appliedFixes, 16),
-    scannedAtUtc: sanitizeText(parsed.scannedAtUtc, 40)
+    scannedAtUtc: sanitizeText(parsed.scannedAtUtc, 40),
+    beforeAfter: sanitizeList(parsed.beforeAfter, 12),
+    displayStability: sanitizeText(parsed.displayStability, 240)
   };
 
   const blob = JSON.stringify(payload);
@@ -106,19 +110,60 @@ export function discordBody(payload: Required<ReportPayload>) {
           { name: "Power plan", value: payload.powerPlan || "Unknown", inline: true },
           { name: "Monitors", value: payload.monitors.join("\n") || "None detected", inline: false },
           { name: "Top issues", value: payload.issues.map((i) => `• ${i}`).join("\n") || "None", inline: false },
-          { name: "Fixed this session", value: payload.appliedFixes.map((i) => `• ${i}`).join("\n") || "Nothing applied yet", inline: false }
+          { name: "Fixed this session", value: payload.appliedFixes.map((i) => `• ${i}`).join("\n") || "Nothing applied yet", inline: false },
+          { name: "Before and after", value: payload.beforeAfter.map((i) => `• ${i}`).join("\n") || "No baseline yet", inline: false },
+          { name: "Display and driver stability", value: payload.displayStability || "Not reported", inline: false }
         ]
       }
     ]
   };
 }
 
+export type ReportEnv = {
+  REPORT_WEBHOOK_URL?: string;
+  REPORT_WEBHOOK_SECRET?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  CHAT_WEBHOOK_URL?: string;
+  CHAT_WEBHOOK_SECRET?: string;
+};
+
+async function postWebhook(url: string, payload: Required<ReportPayload>, secret?: string): Promise<boolean> {
+  const discord = isDiscordWebhook(url);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (!discord && secret) {
+    headers.Authorization = `Bearer ${secret}`;
+  }
+
+  const body = discord ? discordBody(payload) : { source: "RodTune", report: payload };
+  const response = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  });
+  return response.ok;
+}
+
 export async function deliverReport(
   payload: Required<ReportPayload>,
-  webhookUrl: string | undefined,
-  webhookSecret: string | undefined
+  webhookUrlOrEnv: string | ReportEnv | undefined,
+  webhookSecret?: string
 ): Promise<{ delivered: boolean; fallback: boolean; message: string }> {
-  if (!webhookUrl) {
+  const env: ReportEnv = typeof webhookUrlOrEnv === "string" || webhookUrlOrEnv === undefined
+    ? { REPORT_WEBHOOK_URL: webhookUrlOrEnv, REPORT_WEBHOOK_SECRET: webhookSecret }
+    : webhookUrlOrEnv;
+
+  const jobs: Promise<boolean>[] = [];
+  if (env.DISCORD_WEBHOOK_URL) {
+    jobs.push(postWebhook(env.DISCORD_WEBHOOK_URL, payload));
+  }
+  if (env.CHAT_WEBHOOK_URL) {
+    jobs.push(postWebhook(env.CHAT_WEBHOOK_URL, payload, env.CHAT_WEBHOOK_SECRET));
+  }
+  if (jobs.length === 0 && env.REPORT_WEBHOOK_URL) {
+    jobs.push(postWebhook(env.REPORT_WEBHOOK_URL, payload, env.REPORT_WEBHOOK_SECRET));
+  }
+
+  if (jobs.length === 0) {
     return {
       delivered: false,
       fallback: true,
@@ -126,20 +171,9 @@ export async function deliverReport(
     };
   }
 
-  const discord = isDiscordWebhook(webhookUrl);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (!discord && webhookSecret) {
-    headers.Authorization = `Bearer ${webhookSecret}`;
-  }
-
-  const body = discord ? discordBody(payload) : { source: "RodTune", report: payload };
-  const response = await fetch(webhookUrl, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body)
-  });
-
-  if (!response.ok) {
+  const results = await Promise.allSettled(jobs);
+  const delivered = results.some((result) => result.status === "fulfilled" && result.value);
+  if (!delivered) {
     return {
       delivered: false,
       fallback: true,

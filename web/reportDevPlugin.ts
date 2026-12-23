@@ -31,11 +31,13 @@ export function reportDevPlugin(): Plugin {
           return;
         }
 
-        const result = await deliverReport(
-          checked.payload,
-          process.env.REPORT_WEBHOOK_URL,
-          process.env.REPORT_WEBHOOK_SECRET
-        );
+        const result = await deliverReport(checked.payload, {
+          REPORT_WEBHOOK_URL: process.env.REPORT_WEBHOOK_URL,
+          REPORT_WEBHOOK_SECRET: process.env.REPORT_WEBHOOK_SECRET,
+          DISCORD_WEBHOOK_URL: process.env.DISCORD_WEBHOOK_URL,
+          CHAT_WEBHOOK_URL: process.env.CHAT_WEBHOOK_URL,
+          CHAT_WEBHOOK_SECRET: process.env.CHAT_WEBHOOK_SECRET
+        });
         res.statusCode = 200;
         res.end(JSON.stringify({ ok: true, ...result }));
       });

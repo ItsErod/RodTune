@@ -18,11 +18,15 @@ export const demoReport: ScanReport = {
     xmpLikelyOff: true,
     gpuName: "NVIDIA GeForce RTX 4070",
     gpuVramGb: 12,
+    gpuVramMib: 12288,
     gpuDriverVersion: "32.0.15.6094",
     gpuDriverDate: "2025-01-14",
     resizableBarStatus: "Unknown",
-    monitors: [{ name: "Main display", currentHz: 60, maxHz: 165, stuckBelowMax: true }],
-    drives: [{ letter: "C:", label: "Windows", freePercent: 18, freeGb: 180, totalGb: 1000, isSystemDrive: true }],
+    monitors: [
+      { name: "LG ULTRAGEAR+", isPrimary: true, currentHz: 60, maxHz: 240, stuckBelowMax: true },
+      { name: "Odyssey G70B", isPrimary: false, currentHz: 144, maxHz: 144, stuckBelowMax: false }
+    ],
+    drives: [{ letter: "C:", label: "Windows", freePercent: 18, freeGb: 180, totalGb: 1000, isSystemDrive: true, mediaType: "NVMe" }],
     caches: {
       nvidiaDxCacheBytes: 3_200_000_000,
       amdDxCacheBytes: 0,
@@ -50,10 +54,10 @@ export const demoReport: ScanReport = {
     },
     {
       id: "monitor",
-      title: "Main display is not using its full refresh rate",
-      detail: "This display supports 165 Hz but Windows is currently set to 60 Hz.",
+      title: "LG ULTRAGEAR+ (primary) is not using its full refresh rate",
+      detail: "This display supports 240 Hz but Windows is currently set to 60 Hz.",
       severity: "ActionNeeded",
-      fix: "None",
+      fix: "SetMonitorMaxHz",
       requiresAdmin: false,
       requiresReboot: false,
       category: "Display"
@@ -113,7 +117,15 @@ export const demoReport: ScanReport = {
     {
       id: "guide-xmp",
       title: "Enable XMP or EXPO in BIOS",
-      body: "Restart, enter BIOS, enable the memory profile that matches your kit, save, and reboot. RodTune never writes BIOS settings."
+      selectedVendor: "asus",
+      body: "Press Del or F2. On EZ Mode, set D.O.C.P., EXPO, or XMP to the profile that matches the kit, then save and reboot.",
+      vendors: [
+        { id: "asus", label: "ASUS", body: "Press Del or F2. On EZ Mode, set D.O.C.P., EXPO, or XMP to the profile that matches the kit, then save and reboot." },
+        { id: "msi", label: "MSI", body: "Press Del. On EZ Mode, enable A-XMP or EXPO, then save and reboot." },
+        { id: "gigabyte", label: "Gigabyte / AORUS", body: "Press Del. On Easy Mode, enable X.M.P. or EXPO, then save and reboot." },
+        { id: "asrock", label: "ASRock", body: "Press F2 or Del. Open OC Tweaker, DRAM Profile Configuration, choose XMP or EXPO, then save and reboot." },
+        { id: "oem", label: "Prebuilt / OEM", body: "Dell and Alienware usually use F2. HP OMEN usually uses F10. Lenovo Legion usually uses F1 or F2." }
+      ]
     },
     {
       id: "guide-hz",
@@ -129,12 +141,32 @@ export const demoReport: ScanReport = {
       id: "guide-ryzen",
       title: "Ryzen Curve Optimizer tip",
       body: "If EXPO is already on and 1% lows still look uneven, a mild negative Curve Optimizer offset can help some Ryzen CPUs. Change one step at a time."
+    },
+    {
+      id: "guide-ddu",
+      title: "Display Freeze and DDU Guide",
+      body: "If the screen freezes, press Win + Ctrl + Shift + B to reset the graphics driver without unplugging DisplayPort. For a clean driver install, boot Safe Mode, run Display Driver Uninstaller (DDU), then install a fresh driver."
     }
   ],
   startupApps: [
-    { id: "HKCU:OneDrive", displayName: "OneDrive", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false },
-    { id: "HKCU:EpicGamesLauncher", displayName: "Epic Games Launcher", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false }
+    { id: "HKCU:OneDrive", displayName: "Microsoft OneDrive", valueName: "OneDrive", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false },
+    { id: "HKCU:EpicGamesLauncher", displayName: "Epic Games Launcher", valueName: "EpicGamesLauncher", location: "HKCU Run", hive: "HKCU", isOffender: true, isProtected: false }
   ],
+  detectedGames: [
+    { id: "valorant", name: "Valorant", driveLetter: "D:", mediaType: "HDD", onHdd: true },
+    { id: "fortnite", name: "Fortnite", driveLetter: "C:", mediaType: "NVMe", onHdd: false }
+  ],
+  gameTips: [
+    { gameId: "valorant", gameName: "Valorant", tips: ["Turn on Reflex if the GPU supports it, and keep Vanguard untouched.", "Use the highest refresh rate and disable extra overlays."] },
+    { gameId: "fortnite", gameName: "Fortnite", tips: ["In Epic Games Launcher, open Fortnite, the three dots, Options, and turn Pre-download Streamed Assets on.", "Clear DXCache with RodTune, then let DirectX 12 finish shader caching before judging stutter."] }
+  ],
+  overlays: [{ name: "Wallpaper Engine", processName: "wallpaper64", note: "Animated wallpapers use GPU time in the background. Safe to pause or close while gaming.", safeToClose: true }],
+  thermals: { gpuCelsius: 42, cpuCelsius: null, gpuSource: "demo", cpuSource: "N/A" },
+  network: { adapterName: "Wi-Fi", adapterType: "Wi-Fi", linkSpeed: "400 Mbps", dnsServers: ["1.1.1.1"], dnsLabel: "Cloudflare", energyEfficientEthernetEnabled: false },
+  pcie: { currentWidth: 16, maxWidth: 16, currentGeneration: 4, maxGeneration: 4, belowMaxLink: false },
+  uptime: { hours: 80, needsRestart: true },
+  displayStability: { tdrCount: 2, nvidiaDriverErrorCount: 1, amdDriverErrorCount: 0, kernelPowerCount: 0, mostRecentUtc: "2026-12-20T18:00:00Z", readable: true },
+  biosVendor: "asus",
   healthScore: 44,
   healthGrade: "F",
   appliedFixes: []

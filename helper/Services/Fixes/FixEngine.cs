@@ -15,7 +15,8 @@ public sealed class FixEngine
     public static bool NeedsAdmin(FixKind kind) => kind is
         FixKind.EnableHags or
         FixKind.AddDefenderExclusions or
-        FixKind.CleanCaches;
+        FixKind.CleanCaches or
+        FixKind.DisableEthernetPowerSaving;
 
     public FixResult Apply(FixKind kind, ScanReport report, IReadOnlyList<StartupApp>? selectedStartup = null, bool createRestorePoint = false)
     {
@@ -44,6 +45,8 @@ public sealed class FixEngine
             FixKind.CleanCaches => CleanCaches(report),
             FixKind.AddDefenderExclusions => AddDefenderExclusions(report),
             FixKind.DisableStartupApps => DisableStartup(selectedStartup ?? []),
+            FixKind.SetMonitorMaxHz => SetMonitorMaxHz(report),
+            FixKind.DisableEthernetPowerSaving => DisableEthernetPowerSaving(report),
             _ => new FixResult { Success = false, Message = "Unknown fix." }
         };
     }
@@ -98,6 +101,16 @@ public sealed class FixEngine
             foreach (var path in record.DefenderExclusionsAdded)
             {
                 ProcessRunner.Run("powershell", $"-NoProfile -Command \"Remove-MpPreference -ExclusionPath '{EscapePs(path)}'\"");
+            }
+
+            foreach (var mode in record.DisplayModes)
+            {
+                RestoreDisplayMode(mode);
+            }
+
+            foreach (var nic in record.NicProperties)
+            {
+                ProcessRunner.Run("powershell", $"-NoProfile -Command \"Set-NetAdapterAdvancedProperty -Name '{EscapePs(nic.AdapterName)}' -DisplayName '{EscapePs(nic.DisplayName)}' -DisplayValue '{EscapePs(nic.DisplayValue)}'\"");
             }
 
             ApplyMouseFromRegistry();
@@ -287,6 +300,81 @@ public sealed class FixEngine
         }
 
         return Ok(backup, $"Disabled {backup.Startup.Count} startup app(s). Undo restores the original Run entries.");
+    }
+
+    private FixResult SetMonitorMaxHz(ScanReport report)
+    {
+        var stuck = report.Hardware.Monitors.Where(m => m.StuckBelowMax && !string.IsNullOrWhiteSpace(m.DeviceName)).ToList();
+        if (stuck.Count == 0)
+        {
+            return new FixResult { Success = false, Message = "No monitor is running below its max refresh rate." };
+        }
+
+        var backup = NewBackup("set-monitor-hz", "Set monitors to max refresh rate", requiresAdmin: false);
+        foreach (var monitor in stuck)
+        {
+            var current = DisplayProbe.ReadCurrentMode(monitor.DeviceName);
+            backup.DisplayModes.Add(new DisplayModeBackup
+            {
+                DeviceName = monitor.DeviceName,
+                Width = current.dmPelsWidth,
+                Height = current.dmPelsHeight,
+                BitsPerPel = current.dmBitsPerPel,
+                Frequency = current.dmDisplayFrequency,
+                PositionX = current.dmPositionX,
+                PositionY = current.dmPositionY
+            });
+        }
+
+        _backups.Save(backup);
+        var changed = 0;
+        foreach (var monitor in stuck)
+        {
+            var mode = DisplayProbe.ReadCurrentMode(monitor.DeviceName);
+            mode.dmDisplayFrequency = monitor.MaxHz;
+            mode.dmFields = 0x400000 | 0x80000 | 0x100000 | 0x40000;
+            if (NativeMethods.ChangeDisplaySettingsEx(monitor.DeviceName, ref mode, IntPtr.Zero, NativeMethods.CdsUpdateRegistry, IntPtr.Zero) == NativeMethods.DispChangeSuccessful)
+            {
+                changed++;
+            }
+        }
+
+        return changed > 0
+            ? Ok(backup, $"Set {changed} monitor(s) to the highest refresh rate at the current resolution.")
+            : new FixResult { Success = false, Message = "Windows did not accept the refresh rate change.", BackupId = backup.Id };
+    }
+
+    private FixResult DisableEthernetPowerSaving(ScanReport report)
+    {
+        var adapter = report.Network.EnergyEfficientEthernetAdapter;
+        if (string.IsNullOrWhiteSpace(adapter))
+        {
+            return new FixResult { Success = false, Message = "No Ethernet power-saving property was found." };
+        }
+
+        var backup = NewBackup("disable-eee", "Disable Energy-Efficient Ethernet", requiresAdmin: true);
+        backup.NicProperties.Add(new NicPropertyBackup
+        {
+            AdapterName = adapter,
+            DisplayName = "Energy-Efficient Ethernet",
+            DisplayValue = "Enabled"
+        });
+        _backups.Save(backup);
+        ProcessRunner.Run("powershell", $"-NoProfile -Command \"Get-NetAdapterAdvancedProperty -Name '{EscapePs(adapter)}' | Where-Object {{ $_.DisplayName -match 'Energy|Green|EEE' }} | ForEach-Object {{ Set-NetAdapterAdvancedProperty -Name $_.Name -DisplayName $_.DisplayName -DisplayValue 'Disabled' }}\"");
+        return Ok(backup, "Energy-Efficient Ethernet is disabled.");
+    }
+
+    private static void RestoreDisplayMode(DisplayModeBackup mode)
+    {
+        var dev = DisplayProbe.NewDevMode();
+        NativeMethods.EnumDisplaySettings(mode.DeviceName, NativeMethods.EnumCurrentSettings, ref dev);
+        dev.dmPelsWidth = mode.Width;
+        dev.dmPelsHeight = mode.Height;
+        dev.dmBitsPerPel = mode.BitsPerPel;
+        dev.dmDisplayFrequency = mode.Frequency;
+        dev.dmPositionX = mode.PositionX;
+        dev.dmPositionY = mode.PositionY;
+        NativeMethods.ChangeDisplaySettingsEx(mode.DeviceName, ref dev, IntPtr.Zero, NativeMethods.CdsUpdateRegistry, IntPtr.Zero);
     }
 
     private BackupRecord NewBackup(string fixId, string description, bool requiresAdmin) => new()

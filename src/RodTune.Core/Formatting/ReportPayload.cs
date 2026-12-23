@@ -33,7 +33,7 @@ public static class ReportPayloadFactory
             HealthScore = report.HealthScore,
             HealthGrade = report.HealthGrade,
             Cpu = PrivacySanitizer.Sanitize($"{hw.CpuName} ({hw.CpuCores}c/{hw.CpuThreads}t)"),
-            Gpu = PrivacySanitizer.Sanitize($"{hw.GpuName} ({hw.GpuVramGb:0.#} GB, driver {hw.GpuDriverVersion})"),
+            Gpu = PrivacySanitizer.Sanitize($"{hw.GpuName} ({hw.GpuVramGb:0} GB, driver {(string.IsNullOrWhiteSpace(hw.GpuDriverDisplay) ? hw.GpuDriverVersion : hw.GpuDriverDisplay)})"),
             Ram = PrivacySanitizer.Sanitize($"{hw.TotalRamGb:0.#} GB {hw.RamType} @ {hw.RamConfiguredMhz} MHz{(hw.XmpLikelyOff ? " (XMP/EXPO likely off)" : "")}"),
             PowerPlan = PrivacySanitizer.Sanitize(hw.PowerPlanName),
             Monitors = hw.Monitors.Select(m => PrivacySanitizer.Sanitize($"{m.Name} {m.CurrentHz} Hz, max {m.MaxHz} Hz")).ToList(),
@@ -45,7 +45,7 @@ public static class ReportPayloadFactory
                 .ToList(),
             AppliedFixes = report.AppliedFixes.Select(PrivacySanitizer.Sanitize).ToList(),
             ScannedAtUtc = report.ScannedAtUtc.UtcDateTime.ToString("o"),
-            DisplayStability = PrivacySanitizer.Sanitize($"TDR {report.DisplayStability.TdrCount}, NVIDIA {report.DisplayStability.NvidiaDriverErrorCount}, AMD {report.DisplayStability.AmdDriverErrorCount}, Kernel-Power {report.DisplayStability.KernelPowerCount}, latest {report.DisplayStability.MostRecentUtc ?? "none"}")
+            DisplayStability = PrivacySanitizer.Sanitize($"TDR {report.DisplayStability.TdrCount}, NVIDIA {report.DisplayStability.NvidiaDriverErrorCount}, AMD {report.DisplayStability.AmdDriverErrorCount}, unexpected restarts {report.DisplayStability.KernelPowerCount}, latest hang {report.DisplayStability.MostRecentHangUtc ?? "none"}")
         };
 
         if (payload.Issues.Count == 0)

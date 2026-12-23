@@ -26,6 +26,7 @@ public static class ReportAnalyzer
         AnalyzeOverlays(report);
         AnalyzeUptime(report);
         AnalyzeDisplayStability(report);
+        AnalyzeTune(report);
         AddHardwareGuides(report);
 
         report.HealthScore = HealthScorer.Score(report.Findings);
@@ -64,8 +65,10 @@ public static class ReportAnalyzer
                 Id = "xmp",
                 Title = "RAM is running at a JEDEC speed",
                 Detail = $"{hw.RamType} is configured at {hw.RamConfiguredMhz} MHz. That usually means XMP or EXPO is off in BIOS, which costs FPS and 1% lows on Ryzen and Intel systems.",
-                Severity = FindingSeverity.ActionNeeded,
-                Category = "RAM"
+                Severity = FindingSeverity.Warning,
+                Category = "RAM",
+                ScoreWeight = 5,
+                BiosOnly = true
             });
         }
         else if (hw.RamConfiguredMhz > 0)
@@ -97,7 +100,9 @@ public static class ReportAnalyzer
                 Title = "Resizable BAR looks disabled",
                 Detail = "Resizable BAR (and Above 4G Decoding) lets the CPU see more of GPU memory at once. Leaving it off can cost FPS on NVIDIA, AMD, and Intel cards.",
                 Severity = FindingSeverity.Warning,
-                Category = "GPU"
+                Category = "GPU",
+                ScoreWeight = 5,
+                BiosOnly = true
             });
         }
         else if (!string.Equals(hw.ResizableBarStatus, "Unknown", StringComparison.OrdinalIgnoreCase))
@@ -118,7 +123,8 @@ public static class ReportAnalyzer
         }
         else
         {
-            report.Findings.Add(Good("gpu-ok", "GPU", $"{hw.GpuName} with {hw.GpuVramGb:0} GB VRAM ({hw.GpuVramMib} MiB), driver {hw.GpuDriverVersion}.", "GPU"));
+            var driver = string.IsNullOrWhiteSpace(hw.GpuDriverDisplay) ? hw.GpuDriverVersion : hw.GpuDriverDisplay;
+            report.Findings.Add(Good("gpu-ok", "GPU", $"{hw.GpuName} with {hw.GpuVramGb:0} GB VRAM ({hw.GpuVramMib} MiB), driver {driver}.", "GPU"));
         }
     }
 
@@ -411,7 +417,7 @@ public static class ReportAnalyzer
             {
                 Id = "gpu-temp",
                 Title = "GPU idle temperature looks high",
-                Detail = $"GPU temperature is {gpu:0.#} C. Idle temps at or above 65 C can mean dust, a weak fan curve, dry paste, or a cooler problem.",
+                Detail = $"GPU temperature is {gpu:0.#} °C. Idle temps at or above 65 °C can mean dust, a weak fan curve, dry paste, or a cooler problem.",
                 Severity = FindingSeverity.Warning,
                 Category = "Thermals"
             });
@@ -423,7 +429,7 @@ public static class ReportAnalyzer
             {
                 Id = "cpu-temp",
                 Title = "CPU temperature looks high",
-                Detail = $"CPU temperature is {cpu:0.#} C. Temps at or above 75 C at idle can mean dust, a bad fan curve, dry paste, or a dead AIO pump.",
+                Detail = $"CPU temperature is {cpu:0.#} °C. Temps at or above 75 °C at idle can mean dust, a bad fan curve, dry paste, or a dead AIO pump.",
                 Severity = FindingSeverity.Warning,
                 Category = "Thermals"
             });
@@ -557,21 +563,34 @@ public static class ReportAnalyzer
             return;
         }
 
-        var recent = string.IsNullOrWhiteSpace(stability.MostRecentUtc) ? "none" : stability.MostRecentUtc;
-        if (stability.DriverHangCount > 0 || stability.KernelPowerCount > 0)
+        var hangRecent = string.IsNullOrWhiteSpace(stability.MostRecentHangUtc) ? "none" : stability.MostRecentHangUtc;
+        if (stability.DriverHangCount > 0)
         {
             report.Findings.Add(new Finding
             {
                 Id = "display-stability",
-                Title = "Display or driver hangs showed up in the last 14 days",
-                Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Unexpected shutdowns: {stability.KernelPowerCount}. Most recent: {recent}.",
+                Title = "Display driver hangs showed up in the last 14 days",
+                Detail = $"TDR recoveries: {stability.TdrCount}. NVIDIA driver errors: {stability.NvidiaDriverErrorCount}. AMD driver errors: {stability.AmdDriverErrorCount}. Most recent hang: {hangRecent}.",
                 Severity = FindingSeverity.Warning,
                 Category = "Display"
             });
         }
         else
         {
-            report.Findings.Add(Good("display-stability-ok", "Display and driver stability", $"No TDR, NVIDIA, AMD, or Kernel-Power 41 events in the last 14 days.", "Display"));
+            report.Findings.Add(Good("display-stability-ok", "Display and driver stability", "No TDR, NVIDIA, or AMD driver hang events in the last 14 days.", "Display"));
+        }
+
+        if (stability.KernelPowerCount > 0)
+        {
+            var powerRecent = string.IsNullOrWhiteSpace(stability.MostRecentKernelPowerUtc) ? "none" : stability.MostRecentKernelPowerUtc;
+            report.Findings.Add(new Finding
+            {
+                Id = "kernel-power",
+                Title = "Windows recorded an unexpected restart",
+                Detail = $"Kernel-Power event 41 showed up {stability.KernelPowerCount} time(s) in the last 14 days. Most recent: {powerRecent}. This is an unexpected restart or hard freeze, not a display driver hang.",
+                Severity = FindingSeverity.Warning,
+                Category = "Windows"
+            });
         }
 
         if (stability.DriverHangCount > 0 || mismatchedHz)
@@ -581,6 +600,64 @@ public static class ReportAnalyzer
                 Id = "guide-ddu",
                 Title = "Display Freeze and DDU Guide",
                 Body = "If the screen freezes, press Win + Ctrl + Shift + B to reset the graphics driver without unplugging DisplayPort. For a clean driver install, boot Safe Mode, run Display Driver Uninstaller (DDU), then install a fresh NVIDIA, AMD, or Intel driver. Use a VESA-certified DisplayPort cable, and turn off Discord or Chrome hardware acceleration if a secondary monitor hitches."
+            });
+        }
+    }
+
+    private static void AnalyzeTune(ScanReport report)
+    {
+        if (report.Tune.PcieAspmEnabled)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "aspm",
+                Title = "PCIe Link State Power Management is on",
+                Detail = "ASPM can add latency on the GPU link. RodTune can turn it off in the current power plan and you can undo that later.",
+                Severity = FindingSeverity.Warning,
+                Fix = FixKind.DisablePcieAspm,
+                RequiresAdmin = true,
+                Category = "Windows"
+            });
+        }
+
+        if (report.Tune.NicInterruptModerationEnabled)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "nic-im",
+                Title = "NIC Interrupt Moderation is on",
+                Detail = "Interrupt Moderation can add network latency. RodTune can turn it off on the active adapter.",
+                Severity = FindingSeverity.Info,
+                Fix = FixKind.DisableNicInterruptModeration,
+                RequiresAdmin = true,
+                Category = "Network"
+            });
+        }
+
+        if (report.Tune.NicFlowControlEnabled)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "nic-flow",
+                Title = "NIC Flow Control is on",
+                Detail = "Flow Control can add latency spikes. RodTune can turn it off on the active adapter.",
+                Severity = FindingSeverity.Info,
+                Fix = FixKind.DisableNicFlowControl,
+                RequiresAdmin = true,
+                Category = "Network"
+            });
+        }
+
+        if (report.Overlays.Count > 0)
+        {
+            report.Findings.Add(new Finding
+            {
+                Id = "stop-hogs",
+                Title = "Stop running overlay and companion apps",
+                Detail = "RodTune can close safe overlay processes for this session. Startup disable is a separate checkbox action with Undo.",
+                Severity = FindingSeverity.Info,
+                Fix = FixKind.StopBackgroundHogs,
+                Category = "Windows"
             });
         }
     }
@@ -631,6 +708,55 @@ public static class ReportAnalyzer
             Body = "Overlays hook every frame. In the NVIDIA App, disable Overlay. In AMD Software, disable the in-game overlay. This is optional and fully reversible."
         });
 
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-vbs",
+            Title = "VBS and Memory Integrity tradeoff",
+            Body = report.Tune.MemoryIntegrityEnabled == true
+                ? "Memory Integrity is on. It improves security and can cost a few percent FPS on some CPUs. RodTune does not turn it off. If you change it, use Windows Security, Device security, Core isolation, then reboot."
+                : "Memory Integrity looks off or unreadable. Leave it on if you want the extra Windows protection. RodTune does not change this setting."
+        });
+
+        if (hw.GpuVendor == "AMD")
+        {
+            report.Guides.Add(new GuideCard
+            {
+                Id = "guide-amd-panel",
+                Title = "AMD Adrenalin guidance",
+                Body = "In AMD Software, turn Anti-Lag on, leave Radeon Chill off for competitive games, leave Enhanced Sync off, set Shader Cache to AMD Optimized, and enable FreeSync if the monitor supports it. Confirm Smart Access Memory is on if Resizable BAR is enabled in BIOS."
+            });
+        }
+        else
+        {
+            report.Guides.Add(new GuideCard
+            {
+                Id = "guide-nvidia-panel",
+                Title = "NVIDIA control panel guidance",
+                Body = "In the NVIDIA App or Control Panel, use Low Latency Mode On or Ultra, or Reflex in supported games. Set Power Management Mode to Prefer Maximum Performance for the game profile. Keep Shader Cache Size at Driver Default or Unlimited. Enable G-SYNC if the monitor supports it."
+            });
+        }
+
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-frame-cap",
+            Title = "Frame cap and VRR",
+            Body = "With G-SYNC or FreeSync on, cap FPS a few frames below the monitor refresh rate. Prefer in-game Reflex on NVIDIA or Anti-Lag on AMD over a raw driver cap when the game supports it."
+        });
+
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-cooling",
+            Title = "CPU temperature and fan curve",
+            Body = "If CPU temperature stays high at idle, clean dust, check the cooler mount, and set a smoother fan curve. Fan Control is a common Windows app for that. RodTune only reports Celsius and does not change fan firmware."
+        });
+
+        report.Guides.Add(new GuideCard
+        {
+            Id = "guide-accel",
+            Title = "Discord and Chrome hardware acceleration",
+            Body = "If a secondary monitor hitches, turn off hardware acceleration in Discord and Chrome, then restart those apps. This is optional and reversible."
+        });
+
         if (hw.GpuDriverLooksOld)
         {
             report.Guides.Add(new GuideCard
@@ -644,8 +770,8 @@ public static class ReportAnalyzer
         if (hw.IsRyzen)
         {
             var x3d = hw.IsX3D
-                ? " On X3D chips, keep the latest chipset driver and avoid aggressive undervolts until the system is stable."
-                : "";
+                ? " This is an X3D chip. Prefer the latest chipset driver, keep EXPO stable, and avoid aggressive Curve Optimizer values until the system is proven stable."
+                : " This is a non-X3D Ryzen chip. A mild negative Curve Optimizer offset can help boost, but change one step at a time.";
             var curve = BiosGuide("guide-ryzen", "Ryzen Curve Optimizer tip", "curve", report.BiosVendor);
             curve.Body += x3d;
             report.Guides.Add(curve);

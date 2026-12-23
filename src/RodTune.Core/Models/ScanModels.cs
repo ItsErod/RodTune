@@ -20,7 +20,11 @@ public enum FixKind
     AddDefenderExclusions,
     DisableStartupApps,
     SetMonitorMaxHz,
-    DisableEthernetPowerSaving
+    DisableEthernetPowerSaving,
+    DisablePcieAspm,
+    DisableNicInterruptModeration,
+    DisableNicFlowControl,
+    StopBackgroundHogs
 }
 
 public sealed class ScanReport
@@ -40,7 +44,9 @@ public sealed class ScanReport
     public List<OverlayProcess> Overlays { get; set; } = [];
     public UptimeSnapshot Uptime { get; set; } = new();
     public string BiosVendor { get; set; } = "generic";
+    public string PcName { get; set; } = "";
     public DisplayStabilitySnapshot DisplayStability { get; set; } = new();
+    public TuneSnapshot Tune { get; set; } = new();
     public int HealthScore { get; set; }
     public string HealthGrade { get; set; } = "F";
     public List<string> AppliedFixes { get; set; } = [];
@@ -71,6 +77,8 @@ public sealed class HardwareSnapshot
     public string GpuDriverVersion { get; set; } = "Unknown";
     public string GpuDriverDate { get; set; } = "Unknown";
     public bool GpuDriverLooksOld { get; set; }
+    public string GpuVendor { get; set; } = "Unknown";
+    public string GpuDriverDisplay { get; set; } = "";
     public string ResizableBarStatus { get; set; } = "Unknown";
     public bool ResizableBarDisabled { get; set; }
     public bool HasDiscreteGpu { get; set; }
@@ -137,6 +145,8 @@ public sealed class Finding
     public bool RequiresAdmin { get; set; }
     public bool RequiresReboot { get; set; }
     public string Category { get; set; } = "General";
+    public int ScoreWeight { get; set; }
+    public bool BiosOnly { get; set; }
 }
 
 public sealed class GuideCard
@@ -176,8 +186,21 @@ public sealed class DisplayStabilitySnapshot
     public int AmdDriverErrorCount { get; set; }
     public int KernelPowerCount { get; set; }
     public string? MostRecentUtc { get; set; }
+    public string? MostRecentHangUtc { get; set; }
+    public string? MostRecentKernelPowerUtc { get; set; }
     public bool Readable { get; set; }
     public int DriverHangCount => TdrCount + NvidiaDriverErrorCount + AmdDriverErrorCount;
+}
+
+public sealed class TuneSnapshot
+{
+    public bool? MemoryIntegrityEnabled { get; set; }
+    public bool? VbsEnabled { get; set; }
+    public bool PcieAspmEnabled { get; set; }
+    public bool NicInterruptModerationEnabled { get; set; }
+    public bool NicFlowControlEnabled { get; set; }
+    public string NicAdapterName { get; set; } = "";
+    public long D3dCacheBytes { get; set; }
 }
 
 public sealed class StartupApp

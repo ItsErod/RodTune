@@ -127,7 +127,10 @@ export default function App() {
       setBackups(await listBackups(active));
       applyBaseline(next);
       setStatus(`Scan finished. Health ${next.healthScore}/100 (${next.healthGrade}).`);
-      if (send && configReady) await submitReport(next, "scan");
+      if (send && configReady) {
+        const name = await ensureReportName(next);
+        await submitReport(next, "scan", name);
+      }
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Scan failed.");
     } finally {
@@ -135,8 +138,17 @@ export default function App() {
     }
   }
 
-  async function submitReport(current: ScanReport, kind: "scan" | "updated") {
-    const body = buildReportPayload(current, displayName, kind, diffLines);
+  async function ensureReportName(current: ScanReport) {
+    if (displayName.trim()) return displayName.trim();
+    const typed = window.prompt("Add your name or Discord handle before sending the report. Leave blank to use the PC name.");
+    const chosen = (typed || current.pcName || "this PC").trim();
+    setDisplayName(chosen);
+    return chosen;
+  }
+
+  async function submitReport(current: ScanReport, kind: "scan" | "updated", name = displayName) {
+    const resolved = name.trim() || current.pcName || "this PC";
+    const body = buildReportPayload(current, resolved, kind, diffLines);
     try {
       const result = await sendReport(config.reportEndpoint, body);
       if (result.delivered) {
@@ -288,8 +300,8 @@ export default function App() {
           </Card>
           <Card>
             <h2 className="text-lg font-semibold">Connect this PC</h2>
-            <label className="mt-4 block text-sm text-zinc-300">
-              Your name or Discord handle (optional)
+              <label className="mt-4 block text-sm text-zinc-300">
+              Your name or Discord handle (needed before auto-send)
               <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Name or Discord handle" />
             </label>
             <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
@@ -333,12 +345,12 @@ export default function App() {
             <Card>
               <div className="grid gap-3 text-sm text-zinc-300 md:grid-cols-2">
                 <p>CPU: {report.hardware.cpuName}</p>
-                <p title={report.hardware.gpuVramMib ? `${report.hardware.gpuVramMib} MiB` : undefined}>GPU: {report.hardware.gpuName}, {Math.round(report.hardware.gpuVramGb)} GB</p>
+                <p title={report.hardware.gpuVramMib ? `${report.hardware.gpuVramMib} MiB` : undefined}>GPU: {report.hardware.gpuName}, {Math.round(report.hardware.gpuVramGb)} GB, driver {report.hardware.gpuDriverDisplay || report.hardware.gpuDriverVersion}</p>
                 <p>RAM: {report.hardware.totalRamGb.toFixed(0)} GB {report.hardware.ramType} @ {report.hardware.ramConfiguredMhz} MHz</p>
                 <p>Power: {report.hardware.powerPlanName}</p>
                 <p>ReBAR: {report.hardware.resizableBarStatus}</p>
                 <p>PCIe: {report.pcie?.currentWidth ? `x${report.pcie.currentWidth} Gen ${report.pcie.currentGeneration}` : "Unknown"}</p>
-                <p>Temps: GPU {report.thermals?.gpuCelsius == null ? "N/A" : `${report.thermals.gpuCelsius} C`}, CPU {report.thermals?.cpuCelsius == null ? "N/A" : `${report.thermals.cpuCelsius} C`}</p>
+                <p>Temps: GPU {report.thermals?.gpuCelsius == null ? "N/A" : `${report.thermals.gpuCelsius} °C`}, CPU {report.thermals?.cpuCelsius == null ? "N/A" : `${report.thermals.cpuCelsius} °C`}</p>
                 <p>Network: {report.network?.adapterType ?? "Unknown"} {report.network?.linkSpeed ?? ""} · DNS {report.network?.dnsLabel ?? "Unknown"}</p>
                 <p>Uptime: {report.uptime?.hours ?? 0} hours</p>
                 <p>Caches: {formatBytes(report.hardware.caches.totalBytes)}</p>
@@ -365,7 +377,7 @@ export default function App() {
             <div className="mt-4 flex flex-wrap gap-2">
               <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void runScan()}>Scan PC</button>
               <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={() => void onFixAll()}>Fix All Safe Items</button>
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !payload} onClick={() => report && void submitReport(report, report.appliedFixes.length ? "updated" : "scan")}>
+              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !payload} onClick={() => report && void ensureReportName(report).then((name) => submitReport(report, report.appliedFixes.length ? "updated" : "scan", name))}>
                 {report.appliedFixes.length ? "Resend Updated Report" : "Send Report"}
               </button>
               <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => setPreviewOpen((open) => !open)}>Preview payload</button>
@@ -411,8 +423,8 @@ export default function App() {
           <Card>
             <h2 className="text-lg font-semibold">Display and driver stability</h2>
             <p className="mt-2 text-sm text-zinc-400">
-              Last 14 days: TDR {report.displayStability?.tdrCount ?? 0}, NVIDIA {report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD {report.displayStability?.amdDriverErrorCount ?? 0}, Kernel-Power {report.displayStability?.kernelPowerCount ?? 0}.
-              Most recent: {formatStamp(report.displayStability?.mostRecentUtc)}.
+              Last 14 days: TDR {report.displayStability?.tdrCount ?? 0}, NVIDIA {report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD {report.displayStability?.amdDriverErrorCount ?? 0}. Unexpected restarts (Kernel-Power 41): {report.displayStability?.kernelPowerCount ?? 0}.
+              Latest hang: {formatStamp(report.displayStability?.mostRecentHangUtc)}. Latest unexpected restart: {formatStamp(report.displayStability?.mostRecentKernelPowerUtc)}.
             </p>
           </Card>
 

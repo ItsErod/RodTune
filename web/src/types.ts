@@ -12,7 +12,11 @@ export type FixKind =
   | "DisableStartupApps"
   | "SetMonitorMaxHz"
   | "DisableEthernetPowerSaving"
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  | "DisablePcieAspm"
+  | "DisableNicInterruptModeration"
+  | "DisableNicFlowControl"
+  | "StopBackgroundHogs"
+  | number;
 
 export interface MonitorInfo {
   name: string;
@@ -85,6 +89,8 @@ export interface ScanReport {
     gpuVramGb: number;
     gpuVramMib?: number;
     gpuDriverVersion: string;
+    gpuDriverDisplay?: string;
+    gpuVendor?: string;
     gpuDriverDate: string;
     resizableBarStatus: string;
     monitors: MonitorInfo[];
@@ -114,8 +120,9 @@ export interface ScanReport {
   network?: { adapterName: string; adapterType: string; linkSpeed: string; dnsServers: string[]; dnsLabel: string; energyEfficientEthernetEnabled: boolean; realtekGaming25GbE?: boolean };
   pcie?: { currentWidth?: number | null; maxWidth?: number | null; currentGeneration?: number | null; maxGeneration?: number | null; belowMaxLink: boolean };
   uptime?: { hours: number; needsRestart: boolean };
-  displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; readable: boolean };
+  displayStability?: { tdrCount: number; nvidiaDriverErrorCount: number; amdDriverErrorCount: number; kernelPowerCount: number; mostRecentUtc?: string | null; mostRecentHangUtc?: string | null; mostRecentKernelPowerUtc?: string | null; readable: boolean };
   biosVendor?: string;
+  pcName?: string;
   healthScore: number;
   healthGrade: string;
   appliedFixes: string[];

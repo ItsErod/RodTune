@@ -23,6 +23,8 @@ internal static class ExtraScanner
         ScanUptime(report);
         ScanVrr(report);
         ScanDisplayStability(report);
+        ScanTune(report);
+        report.PcName = Environment.MachineName;
         report.BiosVendor = BiosCatalog.DetectVendor(report.Hardware.Motherboard, report.Hardware.Motherboard);
     }
 
@@ -193,6 +195,16 @@ internal static class ExtraScanner
             report.Thermals.GpuCelsius = gpuTemp;
             report.Thermals.GpuSource = "nvidia-smi";
         }
+        else
+        {
+            var amd = ProcessRunner.Run("amd-smi", "metric --temperature").Trim();
+            var match = System.Text.RegularExpressions.Regex.Match(amd, @"([0-9]+(?:\.[0-9]+)?)\s*C", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var amdTemp) && amdTemp is >= 10 and <= 110)
+            {
+                report.Thermals.GpuCelsius = amdTemp;
+                report.Thermals.GpuSource = "amd-smi";
+            }
+        }
 
         foreach (var zone in Wmi.Query("SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature", @"root\wmi"))
         {
@@ -358,6 +370,43 @@ internal static class ExtraScanner
         report.Windows.VrrEnabled = value.Contains("VRROptimizeEnable=1", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static void ScanTune(ScanReport report)
+    {
+        var hvci = RegistryReader.GetDword(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled");
+        report.Tune.MemoryIntegrityEnabled = hvci is null ? null : hvci.Value != 0;
+        var vbs = RegistryReader.GetDword(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\DeviceGuard", "EnableVirtualizationBasedSecurity");
+        report.Tune.VbsEnabled = vbs is null ? null : vbs.Value != 0;
+
+        var aspm = ProcessRunner.Run("powercfg", "/query SCHEME_CURRENT SUB_PCIEXPRESS ASPM");
+        report.Tune.PcieAspmEnabled = aspm.Contains("Current AC Power Setting Index: 0x00000001", StringComparison.OrdinalIgnoreCase) ||
+                                      aspm.Contains("Current AC Power Setting Index: 0x00000002", StringComparison.OrdinalIgnoreCase);
+
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        report.Tune.D3dCacheBytes = FolderSize.Measure(Path.Combine(local, "D3DSCache"));
+        report.Hardware.Caches.UserTempBytes += 0;
+
+        var nic = ProcessRunner.Run("powershell", "-NoProfile -Command \"Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1 -ExpandProperty Name\"").Trim();
+        report.Tune.NicAdapterName = nic;
+        if (!string.IsNullOrWhiteSpace(nic))
+        {
+            var props = ProcessRunner.Run("powershell", $"-NoProfile -Command \"Get-NetAdapterAdvancedProperty -Name '{nic.Replace("'", "''")}' | Select-Object DisplayName, DisplayValue | ConvertTo-Csv -NoTypeInformation\"");
+            foreach (var line in props.Split('\n').Skip(1))
+            {
+                if (line.Contains("Interrupt Moderation", StringComparison.OrdinalIgnoreCase) && line.Contains("Enabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    report.Tune.NicInterruptModerationEnabled = true;
+                }
+
+                if (line.Contains("Flow Control", StringComparison.OrdinalIgnoreCase) &&
+                    (line.Contains("Rx", StringComparison.OrdinalIgnoreCase) || line.Contains("Tx", StringComparison.OrdinalIgnoreCase) || line.Contains("Enabled", StringComparison.OrdinalIgnoreCase)) &&
+                    !line.Contains("Disabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    report.Tune.NicFlowControlEnabled = true;
+                }
+            }
+        }
+    }
+
     private static void ScanDisplayStability(ScanReport report)
     {
         var snapshot = report.DisplayStability;
@@ -366,44 +415,50 @@ internal static class ExtraScanner
             const long fourteenDaysMs = 14L * 24 * 60 * 60 * 1000;
             var query = new EventLogQuery("System", PathType.LogName, $"*[System[(EventID=4101 or EventID=41 or EventID=13 or EventID=14 or EventID=153) and TimeCreated[timediff(@SystemTime) <= {fourteenDaysMs}]]]");
             using var reader = new EventLogReader(query);
-            DateTime? newest = null;
+            DateTime? newestHang = null;
+            DateTime? newestPower = null;
             for (var record = reader.ReadEvent(); record is not null; record = reader.ReadEvent())
             {
                 using (record)
                 {
                     var provider = record.ProviderName ?? "";
                     var id = record.Id;
-                    var matched = false;
+                    var hang = false;
                     if (id == 4101)
                     {
                         snapshot.TdrCount++;
-                        matched = true;
+                        hang = true;
                     }
                     else if (provider.Contains("nvlddmkm", StringComparison.OrdinalIgnoreCase) && id is 13 or 14 or 153)
                     {
                         snapshot.NvidiaDriverErrorCount++;
-                        matched = true;
+                        hang = true;
                     }
                     else if (provider.Contains("amdkmdag", StringComparison.OrdinalIgnoreCase) && id is 13 or 14 or 153)
                     {
                         snapshot.AmdDriverErrorCount++;
-                        matched = true;
+                        hang = true;
                     }
                     else if (provider.Contains("Kernel-Power", StringComparison.OrdinalIgnoreCase) && id == 41)
                     {
                         snapshot.KernelPowerCount++;
-                        matched = true;
+                        if (record.TimeCreated is DateTime powerCreated && (newestPower is null || powerCreated > newestPower))
+                        {
+                            newestPower = powerCreated;
+                        }
                     }
 
-                    if (matched && record.TimeCreated is DateTime created && (newest is null || created > newest))
+                    if (hang && record.TimeCreated is DateTime created && (newestHang is null || created > newestHang))
                     {
-                        newest = created;
+                        newestHang = created;
                     }
                 }
             }
 
             snapshot.Readable = true;
-            snapshot.MostRecentUtc = newest?.ToUniversalTime().ToString("o");
+            snapshot.MostRecentHangUtc = newestHang?.ToUniversalTime().ToString("o");
+            snapshot.MostRecentKernelPowerUtc = newestPower?.ToUniversalTime().ToString("o");
+            snapshot.MostRecentUtc = snapshot.MostRecentHangUtc ?? snapshot.MostRecentKernelPowerUtc;
         }
         catch
         {

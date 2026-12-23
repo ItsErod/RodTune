@@ -15,7 +15,7 @@ public class ReportAndDiscordTests
         var report = SampleReport();
         ReportAnalyzer.Apply(report);
 
-        Assert.Contains(report.Findings, f => f.Id == "xmp" && f.Severity == FindingSeverity.ActionNeeded);
+        Assert.Contains(report.Findings, f => f.Id == "xmp" && f.Severity == FindingSeverity.Warning && f.BiosOnly);
         Assert.Contains(report.Findings, f => f.Title.Contains("refresh rate") && f.Severity == FindingSeverity.ActionNeeded);
         Assert.Contains(report.Findings, f => f.Id == "game-dvr");
         Assert.Contains(report.Guides, g => g.Id == "guide-xmp");
@@ -97,7 +97,7 @@ public class ReportAndDiscordTests
             new Finding { Severity = FindingSeverity.Good }
         };
 
-        Assert.Equal(79, HealthScorer.Score(findings));
+        Assert.Equal(88, HealthScorer.Score(findings));
         Assert.Equal("C", HealthScorer.Grade(79));
         Assert.Equal("A", HealthScorer.Grade(95));
     }

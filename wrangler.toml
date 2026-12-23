@@ -5,5 +5,5 @@ pages_build_output_dir = "web/dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "rodtune-history"
-database_id = "REPLACE_WITH_DATABASE_ID"
+database_id = "b829bfe9-cbdd-4946-a45b-93b193a6f9df"
 migrations_dir = "migrations"

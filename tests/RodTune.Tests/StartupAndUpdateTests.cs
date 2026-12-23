@@ -131,13 +131,151 @@ public class StartupAndUpdateTests
         Assert.False(idle.ShouldExit(start.AddHours(2).AddMinutes(59)));
         Assert.True(idle.ShouldExit(start.AddHours(3)));
 
-        var helperPath = Path.Combine(Path.GetTempPath(), "RodTune-Helper.exe");
-        Assert.True(HelperSelfDelete.IsHelperExe(helperPath));
+        Assert.True(HelperSelfDelete.IsHelperExe(Path.Combine(Path.GetTempPath(), "RodTune-Helper.exe")));
+        Assert.True(HelperSelfDelete.IsHelperFileName(Path.Combine(Path.GetTempPath(), "RodTune-Helper(1).exe")));
+        Assert.True(HelperSelfDelete.IsHelperFileName(Path.Combine(Path.GetTempPath(), "RodTune-Helper (1).exe")));
+        Assert.True(HelperSelfDelete.IsHelperFileName(Path.Combine(Path.GetTempPath(), "RodTune-Helper (2).exe")));
         Assert.False(HelperSelfDelete.IsHelperExe(Path.Combine(Path.GetTempPath(), "other.exe")));
-        var command = HelperSelfDelete.DeleteCommand(helperPath);
-        Assert.Contains("RodTune-Helper.exe", command);
+        Assert.False(HelperSelfDelete.IsHelperFileName(Path.Combine(Path.GetTempPath(), "RodTune-HelperSetup.exe")));
+        Assert.Null(HelperSelfDelete.DeleteCommand(Path.Combine(Path.GetTempPath(), "notes.txt")));
+        Assert.Null(HelperSelfDelete.DeleteCommand(Path.Combine(Path.GetTempPath(), "RodTune-Helper(1).exe")));
+        var command = HelperSelfDelete.FormatDeleteCommand(Path.Combine(Path.GetTempPath(), "RodTune-Helper(1).exe"));
+        Assert.Contains("RodTune-Helper(1).exe", command);
         Assert.Contains("\"", command);
-        Assert.Null(HelperSelfDelete.DeleteCommand(@"C:\Temp\notes.txt"));
+    }
+
+    [Fact]
+    public void RenamedHelperIdentityAndDuplicateCleanupStayStrict()
+    {
+        Assert.True(HelperSelfDelete.IsRodTuneIdentity(new HelperFileIdentity
+        {
+            ProductName = "RodTune",
+            CompanyName = "RodTune",
+            OriginalFilename = "RodTune-Helper.exe",
+            FileDescription = "Quiet local helper for the RodTune web dashboard."
+        }));
+        Assert.False(HelperSelfDelete.IsRodTuneIdentity(new HelperFileIdentity
+        {
+            ProductName = "OtherApp",
+            CompanyName = "OtherCo",
+            OriginalFilename = "RodTune-Helper.exe"
+        }));
+        Assert.False(HelperSelfDelete.IsRodTuneIdentity(null));
+
+        var dir = Path.Combine(Path.GetTempPath(), "rodtune-helper-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var current = Path.Combine(dir, "RodTune-Helper(1).exe");
+            var duplicate = Path.Combine(dir, "RodTune-Helper.exe");
+            var spaced = Path.Combine(dir, "RodTune-Helper (2).exe");
+            var unrelated = Path.Combine(dir, "notes.exe");
+            var spoofName = Path.Combine(dir, "RodTune-Helper (3).exe");
+            File.WriteAllText(unrelated, "not a helper");
+            File.WriteAllText(spoofName, "not a helper");
+
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.True(TryBuildRodTuneStub(dir, current));
+                Assert.True(TryBuildRodTuneStub(dir, duplicate));
+                Assert.True(TryBuildRodTuneStub(dir, spaced));
+                Assert.True(HelperSelfDelete.IsVerifiedHelperExe(current));
+                Assert.True(HelperSelfDelete.CanManageCurrentHelper(current));
+                var delete = HelperSelfDelete.DeleteCommand(current);
+                Assert.NotNull(delete);
+                Assert.Contains("RodTune-Helper(1).exe", delete);
+
+                var found = HelperSelfDelete.FindDuplicateHelpers(current);
+                Assert.Contains(duplicate, found);
+                Assert.Contains(spaced, found);
+                Assert.DoesNotContain(current, found);
+                Assert.DoesNotContain(unrelated, found);
+                Assert.DoesNotContain(spoofName, found);
+
+                Assert.Equal(2, HelperSelfDelete.CleanupDuplicateHelpers(current));
+                Assert.True(File.Exists(current));
+                Assert.False(File.Exists(duplicate));
+                Assert.False(File.Exists(spaced));
+                Assert.True(File.Exists(unrelated));
+                Assert.True(File.Exists(spoofName));
+            }
+            else
+            {
+                File.WriteAllText(current, "not a helper");
+                File.WriteAllText(duplicate, "not a helper");
+                Assert.False(HelperSelfDelete.IsVerifiedHelperExe(current));
+                Assert.Empty(HelperSelfDelete.FindDuplicateHelpers(current));
+                Assert.Equal(0, HelperSelfDelete.CleanupDuplicateHelpers(current));
+                Assert.True(File.Exists(duplicate));
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, true);
+            }
+            catch
+            {
+                // Temp cleanup is best effort.
+            }
+        }
+    }
+
+    private static bool TryBuildRodTuneStub(string dir, string destination)
+    {
+        try
+        {
+            var work = Path.Combine(dir, "build-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(work);
+            File.WriteAllText(Path.Combine(work, "stub.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net8.0</TargetFramework>
+                    <AssemblyName>RodTune-Helper</AssemblyName>
+                    <Product>RodTune</Product>
+                    <Company>RodTune</Company>
+                    <Version>1.3.1</Version>
+                    <Description>Quiet local helper for the RodTune web dashboard.</Description>
+                  </PropertyGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(work, "Program.cs"), "System.Console.WriteLine(\"RodTune\");");
+            var output = Path.Combine(work, "out");
+            var start = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "dotnet",
+                Arguments = $"build \"{Path.Combine(work, "stub.csproj")}\" -c Release -o \"{output}\" --nologo",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process is null)
+            {
+                return false;
+            }
+
+            process.WaitForExit(120000);
+            if (process.ExitCode != 0)
+            {
+                return false;
+            }
+
+            var built = Path.Combine(output, OperatingSystem.IsWindows() ? "RodTune-Helper.exe" : "RodTune-Helper");
+            if (!File.Exists(built))
+            {
+                return false;
+            }
+
+            File.Copy(built, destination, true);
+            return HelperSelfDelete.IsVerifiedHelperExe(destination);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     [Fact]

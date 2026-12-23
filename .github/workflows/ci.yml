@@ -74,7 +74,7 @@ jobs:
         run: npm ci
 
       - name: Test history API
-        run: node --experimental-strip-types --import ./functions/register-ts.mjs --test functions/history.test.ts functions/guide.test.ts
+        run: node --experimental-strip-types --import ./functions/register-ts.mjs --test functions/history.test.ts functions/guide.test.ts web/helperConnection.test.ts
 
       - name: Lint web UI
         working-directory: web

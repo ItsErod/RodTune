@@ -114,13 +114,13 @@ internal static class HelperUpdater
     private static async Task<bool> DownloadAndSwapAsync(string exeUrl, string hashUrl, int port, string token, string? localUrl)
     {
         var current = Environment.ProcessPath;
-        if (!HelperSelfDelete.IsHelperExe(current))
+        if (!HelperSelfDelete.CanManageCurrentHelper(current))
         {
             return false;
         }
 
         var dir = Path.GetDirectoryName(current)!;
-        var temp = Path.Combine(dir, "RodTune-Helper.exe.new");
+        var temp = current + ".new";
         var old = current + ".old";
         try
         {

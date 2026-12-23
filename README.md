@@ -115,13 +115,15 @@ Keep the D1 binding name `DB` in `wrangler.toml`. After the next deploy, history
 
 ## Helper lifetime and updates
 
-The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay. If the helper is gone when you return, the site shows the download button again. Undo still works after you download the helper again.
+The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay. If the helper is gone when you return, or this tab still has an old pairing token, the site shows **RodTune helper isn't running** with the download button and short steps. It keeps checking localhost every 2.5 seconds and connects again when the helper appears. A rejected token asks you to pair again. Undo still works after you download the helper again.
+
+Browsers sometimes save the download as `RodTune-Helper(1).exe` or `RodTune-Helper (1).exe`. Self-delete, RunOnce cleanup, and auto-update use the running helper path after checking that the file name looks like `RodTune-Helper*.exe` and the file is a RodTune build. Older verified `RodTune-Helper*.exe` copies in the same folder are removed. Other files are left alone.
 
 On startup, and when the site connects, the helper checks the latest ItsErod/RodTune GitHub release. If a newer `RodTune-Helper.exe` is published with a matching `RodTune-Helper.exe.sha256` file, the helper downloads it over HTTPS, verifies the hash, swaps the exe, and relaunches. A failed hash or download leaves the current helper running. Updates wait until no scan or fix is running, and the update check does not keep the idle timer alive.
 
 ## Done and clean up
 
-**Done & Clean Up** tells the helper to quit and delete `RodTune-Helper.exe`. A checkbox chooses whether to keep or delete the undo backup folder. The history key, remembered name, keep choices, and undo backups stay unless you choose to delete backups.
+**Done & Clean Up** tells the helper to quit and delete the running helper file, including a browser-renamed copy such as `RodTune-Helper(1).exe`. A checkbox chooses whether to keep or delete the undo backup folder. The history key, remembered name, keep choices, and undo backups stay unless you choose to delete backups.
 
 ## Demo Mode
 
@@ -149,7 +151,7 @@ Helper on Windows, using .NET SDK 8 or newer. The helper still targets `net8.0` 
 To publish a release from a Windows PC after the helper and web UI are built:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v1.3.0
+.\scripts\build-helper.ps1 -Upload -Tag v1.3.1
 ```
 
 Cloudflare should build `web`, publish `web/dist`, and keep `functions/` plus the D1 binding. Set `DISCORD_WEBHOOK_URL` and `CHAT_WEBHOOK_URL`, plus optional `CHAT_WEBHOOK_SECRET`. `REPORT_WEBHOOK_URL` still works as a single fallback webhook.

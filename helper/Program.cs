@@ -51,6 +51,7 @@ internal static class Program
         }
 
         RodTune.Services.Update.HelperUpdater.DeleteOldExe();
+        RodTune.Core.Safety.HelperSelfDelete.CleanupDuplicateHelpers(Environment.ProcessPath);
         _ = RodTune.Services.Update.HelperUpdater.CheckAsync(true, () => server.Idle.IsBusy, server.Port, session.Token, options.LocalUrl);
 
         if (!options.NoBrowser)
@@ -180,6 +181,7 @@ internal static class Program
                     Token = string.IsNullOrWhiteSpace(options.Token) ? "ci-token" : options.Token,
                     PairingCode = "CITEST"
                 };
+                RodTune.Core.Safety.HelperSelfDelete.CleanupDuplicateHelpers(Environment.ProcessPath);
                 using var server = new LocalHttpServer(session, options.Port);
                 server.Start();
                 Console.WriteLine($"READY {server.Port} {session.Token} {session.PairingCode}");

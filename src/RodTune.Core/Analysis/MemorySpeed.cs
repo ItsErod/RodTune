@@ -160,7 +160,18 @@ public static class MemorySpeed
             return configuredMts <= JedecMaxMts(ramType) || JedecMaxMts(ramType) == 0 ? XmpState.Off : XmpState.Unknown;
         }
 
-        // No rating reported. Above the JEDEC base the profile must be on. At or below it we cannot tell.
+        // No rating reported. Above the JEDEC base the profile must be on.
+        // At or below the JEDEC base (DDR5 4800, DDR4 2666) the profile is off, same as earlier versions.
+        if (ramType.Contains("DDR5", StringComparison.OrdinalIgnoreCase) && configuredMts <= 4800)
+        {
+            return XmpState.Off;
+        }
+
+        if (ramType.Contains("DDR4", StringComparison.OrdinalIgnoreCase) && configuredMts <= 2666)
+        {
+            return XmpState.Off;
+        }
+
         var jedecBase = JedecBaseMts(ramType);
         if (jedecBase > 0 && configuredMts > jedecBase && ramType.Contains("DDR5", StringComparison.OrdinalIgnoreCase))
         {

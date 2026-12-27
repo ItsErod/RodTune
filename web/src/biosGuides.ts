@@ -30,11 +30,37 @@ export function biosKey(brand: string): string {
   return KEYS[brand] || KEYS.generic;
 }
 
-export function biosSteps(topic: string, brand: string): string {
-  const key = biosKey(brand);
+const TITLES: Record<string, string> = {
+  xmp: "Make your memory run at full speed",
+  rebar: "Turn on Resizable BAR",
+  curve: "Tune an AMD processor",
+  pbo: "Tune an AMD processor",
+  fans: "Set your fan speeds",
+  svm: "Find the virtualization setting",
+  ftpm: "Find the security chip setting"
+};
+
+export function biosTitle(topic: string): string {
+  return TITLES[topic] || "Update your BIOS";
+}
+
+export function biosBrandLabel(brand: string): string {
+  return BIOS_BRANDS.find((item) => item.id === brand)?.label || "Other boards";
+}
+
+// The part that happens inside BIOS, one step per line, for reading on a phone.
+export function biosInsideSteps(topic: string, brand: string): string[] {
+  return [
+    biosSetting(topic, brand),
+    "Save and exit. On most PCs, press F10 and then Enter. Your PC restarts by itself.",
+    "If the screen stays black, wait a few minutes. The first start can be slow, and most PCs go back to the old setting by themselves if they don't like the new one."
+  ];
+}
+
+function biosSetting(topic: string, brand: string): string {
   const table: Record<string, Record<string, string>> = {
     xmp: {
-      asus: "On EZ Mode, set D.O.C.P., EXPO, or XMP to the profile that matches the kit.",
+      asus: "On the first screen, find the setting called XMP, EXPO, or D.O.C.P. Change it from Disabled to the first profile in the list.",
       msi: "On EZ Mode, enable A-XMP or EXPO.",
       gigabyte: "On Easy Mode, enable X.M.P. or EXPO.",
       asrock: "Open OC Tweaker, DRAM Profile Configuration, and choose XMP or EXPO.",
@@ -58,7 +84,7 @@ export function biosSteps(topic: string, brand: string): string {
   };
   const specific = table[topic]?.[brand];
   const fallback = topic === "xmp"
-    ? "Find XMP, EXPO, or DOCP and enable the kit profile."
+    ? "Find the setting called XMP, EXPO, or DOCP. Change it from Disabled to the first profile in the list."
     : topic === "rebar"
       ? "Enable Above 4G Decoding and Resizable BAR if the menu shows them."
       : topic === "curve" || topic === "pbo"
@@ -70,7 +96,11 @@ export function biosSteps(topic: string, brand: string): string {
             : topic === "ftpm"
               ? "Find fTPM or PTT. RodTune does not change it."
               : "Download the BIOS for this exact board from the manufacturer and use that board's flash tool.";
-  return `Enter BIOS with ${key}. ${specific || fallback} Save and reboot. ${TRICK}`;
+  return specific || fallback;
+}
+
+export function bootKeyTip(brand: string): string {
+  return `To get there by hand, tap ${biosKey(brand)} as soon as the PC turns on. ${TRICK}`;
 }
 
 export function guideShareUrl(topic: string, brand: string): string {

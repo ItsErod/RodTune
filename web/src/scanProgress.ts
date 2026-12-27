@@ -5,12 +5,12 @@
 export type ScanStage = { label: string; percent: number; holdMs: number };
 
 export const SCAN_STAGES: ScanStage[] = [
-  { label: "Connecting to the helper", percent: 6, holdMs: 400 },
-  { label: "Reading hardware", percent: 24, holdMs: 1400 },
+  { label: "Connecting to RodTune", percent: 6, holdMs: 400 },
+  { label: "Looking at your PC's parts", percent: 24, holdMs: 1400 },
   { label: "Checking Windows settings", percent: 44, holdMs: 1600 },
-  { label: "Measuring caches", percent: 62, holdMs: 1600 },
-  { label: "Checking startup apps", percent: 78, holdMs: 1400 },
-  { label: "Saving results", percent: 90, holdMs: 0 },
+  { label: "Looking for leftover files", percent: 62, holdMs: 1600 },
+  { label: "Checking what opens at startup", percent: 78, holdMs: 1400 },
+  { label: "Getting your results ready", percent: 90, holdMs: 0 },
 ];
 
 export const MAX_WAITING_PERCENT = 92;

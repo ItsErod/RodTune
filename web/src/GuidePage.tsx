@@ -1,15 +1,17 @@
-import { BIOS_BRANDS, biosKey, biosSteps } from "./biosGuides";
+import { biosBrandLabel, biosInsideSteps, biosTitle, bootKeyTip } from "./biosGuides";
 
 export default function GuidePage() {
   const topic = window.location.pathname.split("/").filter(Boolean)[1] || "xmp";
   const brand = new URLSearchParams(window.location.search).get("brand") || "generic";
-  const label = BIOS_BRANDS.find((item) => item.id === brand)?.label || "Other boards";
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4 py-8">
-      <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">RodTune BIOS guide</p>
-      <h1 className="mt-2 text-2xl font-semibold">{topic.toUpperCase()}</h1>
-      <p className="mt-2 text-sm text-zinc-400">{label}. Enter BIOS with {biosKey(brand)}.</p>
-      <p className="mt-4 text-base leading-7 text-zinc-200">{biosSteps(topic, brand)}</p>
+      <p className="text-sm text-zinc-400">RodTune guide for {biosBrandLabel(brand)}</p>
+      <h1 className="rt-title rt-title-small mt-2">{biosTitle(topic)}</h1>
+      <p className="mt-4 text-lg leading-8 text-zinc-300">Keep this open on your phone while you use the startup screen (BIOS) on your PC.</p>
+      <ol className="rt-steps mt-6 text-lg leading-8">
+        {biosInsideSteps(topic, brand).map((step) => <li key={step}>{step}</li>)}
+      </ol>
+      <p className="mt-6 text-zinc-400">{bootKeyTip(brand)}</p>
     </div>
   );
 }

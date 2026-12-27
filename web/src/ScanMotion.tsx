@@ -57,17 +57,6 @@ export function ScanProgressBar({ state }: { state: ScanProgressState }) {
                 <span className="scan-head" />
               </div>
             </div>
-            <ol className="scan-steps" aria-hidden="true">
-              {SCAN_STAGES.slice(1).map((item, index) => {
-                const realIndex = index + 1;
-                const stepState = done || realIndex < stage ? "done" : realIndex === stage ? "active" : "todo";
-                return (
-                  <li key={item.label} className={`scan-step scan-step-${stepState}`}>
-                    {item.label.replace("Reading ", "").replace("Checking ", "").replace("Measuring ", "").replace("Saving ", "Saving ")}
-                  </li>
-                );
-              })}
-            </ol>
           </div>
         </motion.div>
       )}

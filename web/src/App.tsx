@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  applyAll,
   applyFix,
   checkGpuDriver,
   checkHelperUpdate,
@@ -54,9 +53,11 @@ import { actionsForFinding, type CardAction } from "./cardActions";
 import { jumpTo, linksForFinding } from "./links";
 import { OverlayPanel, StartupPanel } from "./StartupPanel";
 import { BiosModal } from "./BiosModal";
+import { bulkFixes, easyFixes } from "./easyPlan";
+import { MatrixRain } from "./Matrix";
+import { ConnectHome, SimpleHome, type FixRun, type FixRunItem } from "./SimpleHome";
 import {
   HELPER_MISSING_STATUS,
-  HELPER_MISSING_TITLE,
   HELPER_POLL_MS,
   HELPER_READY_STATUS,
   HELPER_REPAIR_STATUS,
@@ -82,6 +83,9 @@ const defaultConfig: SiteConfig = {
   adminEndpoint: "/api/admin"
 };
 
+const VIEW_KEY = "rodtune.fullView";
+const FIRST_STATUS = "Download RodTune to get started.";
+
 const spring = { type: "spring", stiffness: 420, damping: 34 } as const;
 
 export default function App() {
@@ -99,7 +103,7 @@ export default function App() {
   const [port, setPort] = useState(47821);
   const [target, setTarget] = useState<HelperTarget | null>(null);
   const [report, setReport] = useState<ScanReport | null>(null);
-  const [status, setStatus] = useState("Download the helper, or open this page from RodTune-Helper.exe to pair automatically.");
+  const [status, setStatus] = useState(FIRST_STATUS);
   const [busy, setBusy] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgressState>(null);
   const [fixStates, setFixStates] = useState<Record<string, "working" | "done">>({});
@@ -118,6 +122,8 @@ export default function App() {
   const [biosLeft, setBiosLeft] = useState<string[]>([]);
   const [vendorTabs, setVendorTabs] = useState<Record<string, string>>({});
   const [helperReachable, setHelperReachable] = useState(false);
+  const [fullView, setFullView] = useState(() => localStorage.getItem(VIEW_KEY) === "1");
+  const [fixRun, setFixRun] = useState<FixRun | null>(null);
   const urlTokenRef = useRef<string | null>(null);
   const rejectedTokensRef = useRef(new Set<string>());
   const connectLockRef = useRef(false);
@@ -210,6 +216,7 @@ export default function App() {
   function loseHelper(error: unknown) {
     setTarget(null);
     setReport(null);
+    setFixRun(null);
     setHelperReachable(false);
     if (isUnauthorized(error)) {
       const current = urlTokenRef.current || loadHelperSession(window.sessionStorage)?.token;
@@ -312,7 +319,7 @@ export default function App() {
       setReport(next);
       applyBaseline(next);
       setHistoryScans(structuredClone(demoHistory));
-      setStatus("Demo Mode is showing a sample gaming PC. Auto-send stays off for sample data.");
+      setStatus("This is an example PC, not yours. Nothing here changes your computer.");
       return;
     }
 
@@ -392,6 +399,7 @@ export default function App() {
 
   function startDemo() {
     setDemoMode(true);
+    setFixRun(null);
     setTarget(null);
     const next = structuredClone(demoReport);
     setReport(next);
@@ -402,7 +410,8 @@ export default function App() {
     setTipsOpen(true);
     setView("dashboard");
     applyBaseline(next);
-    setStatus("Demo Mode is on. This sample PC is not your hardware. Auto-send stays off for sample data.");
+    setStatus("This is an example PC, not yours. Nothing here changes your computer.");
+    window.scrollTo({ top: 0 });
   }
 
   async function runCardAction(action: CardAction) {
@@ -497,29 +506,100 @@ export default function App() {
     }
   }
 
-  async function onFixAll() {
-    if (!report) return;
-    if (!window.confirm("Apply every quick fix RodTune found? Each change is backed up, and Undo last change can put it back.")) return;
+  function chooseView(full: boolean) {
+    setFullView(full);
+    localStorage.setItem(VIEW_KEY, full ? "1" : "0");
+    window.scrollTo({ top: 0 });
+  }
+
+  // Runs fixes one at a time so the page can show each result as it lands.
+  async function runFixes(items: { fix: string; title: string }[], withRestorePoint: boolean) {
+    if (!report || items.length === 0) return;
+    const beforeScore = report.healthScore;
+    let list: FixRunItem[] = items.map((item) => ({ ...item, state: "waiting" }));
+    const update = (index: number, change: Partial<FixRunItem>) => {
+      list = list.map((item, at) => (at === index ? { ...item, ...change } : item));
+      setFixRun({ items: list, running: true, beforeScore, backupIds: [] });
+    };
     setBusy(true);
+    setFixRun({ items: list, running: true, beforeScore, backupIds: [] });
+    let backupIds: string[] = [];
     try {
-      if (demoMode) {
-        let next = report;
-        for (const finding of report.findings) {
-          const name = fixName(finding.fix);
-          if (name !== "None" && name !== "DisableStartupApps") next = applyDemoFix(next, name, []);
+      const known = new Set(!demoMode && target ? (await listBackups(target)).map((item) => item.id) : []);
+      let next = report;
+      for (let index = 0; index < items.length; index++) {
+        update(index, { state: "working" });
+        if (demoMode) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          next = applyDemoFix(next, items[index].fix, []);
+          update(index, { state: "done" });
+        } else if (target) {
+          try {
+            const result = await applyFix(target, items[index].fix, [], withRestorePoint && index === 0);
+            update(index, result.success === false ? { state: "failed", message: result.message } : { state: "done" });
+          } catch (error) {
+            if (isUnauthorized(error) || isNetworkFailure(error)) throw error;
+            update(index, { state: "failed", message: friendlyHelperStatus(error, "This one did not work.") });
+          }
         }
+      }
+      if (demoMode) {
         setReport(next);
         applyBaseline(next);
-        setStatus("Demo safe fixes applied.");
+        backupIds = ["demo"];
       } else if (target) {
-        await applyAll(target, restorePoint);
+        backupIds = (await listBackups(target)).filter((item) => !known.has(item.id) && !item.irreversible).map((item) => item.id);
         await runScan(target, false);
       }
+      const done = list.filter((item) => item.state === "done").length;
+      setFixRun({ items: list, running: false, beforeScore, backupIds });
+      setStatus(`${done} of ${list.length} fixes worked.`);
     } catch (error) {
-      helperActionFailed(error, "Fix All failed.");
+      setFixRun(null);
+      helperActionFailed(error, "The fixes could not finish. Check again to see what changed.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function undoRun() {
+    if (!fixRun) return;
+    if (demoMode) {
+      setFixRun(null);
+      await onUndo();
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    const left: string[] = [];
+    try {
+      for (const id of fixRun.backupIds) {
+        try {
+          await undoBackup(target, id);
+        } catch (error) {
+          if (isUnauthorized(error) || isNetworkFailure(error)) throw error;
+          left.push(id);
+        }
+      }
+      await runScan(target, false);
+      setFixRun(left.length ? { ...fixRun, backupIds: left } : null);
+      setStatus(left.length ? `${left.length} of ${fixRun.backupIds.length} changes could not be put back. Try again.` : "Everything is back how it was.");
+    } catch (error) {
+      helperActionFailed(error, "Could not put everything back. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onFixAll() {
+    if (!report) return;
+    const fixes = bulkFixes(report);
+    if (fixes.length === 0) {
+      setStatus("There is nothing left that can be fixed all at once.");
+      return;
+    }
+    if (!window.confirm(`Apply ${fixes.length} fixes? Each one is backed up and can be put back. Clearing caches and Defender exclusions are not included.`)) return;
+    await runFixes(fixes.map((fix) => ({ fix, title: report.findings.filter((finding) => fixName(finding.fix) === fix).map(plainTitle)[0] })), restorePoint);
   }
 
   async function onUndo(backupId?: string) {
@@ -657,10 +737,11 @@ export default function App() {
   }
 
   async function onCleanup() {
+    setFixRun(null);
     if (demoMode) {
       setReport(null);
       setDemoMode(false);
-      setStatus("Demo Mode closed.");
+      setStatus(FIRST_STATUS);
       return;
     }
     if (!target) return;
@@ -773,75 +854,77 @@ export default function App() {
   }
 
   const connected = Boolean(target) || demoMode;
+  const quiet = scanProgress !== null || (demoMode && status.startsWith("This is an example PC")) || (!fullView && /^(Scan finished|\d+ of \d+ fixes worked|Connected to)/.test(status)) || (!connected && [FIRST_STATUS, HELPER_MISSING_STATUS, HELPER_READY_STATUS].includes(status));
 
   return (
-    <div id="top" className="mx-auto min-h-screen max-w-6xl px-4 py-10">
-      <header className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune</p>
-          <h1 className="mt-2 text-4xl font-semibold tracking-tight">FPS and 1% low health, in plain English.</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-400">
-            The website is the dashboard. A quiet local helper scans this PC, applies anti-cheat-safe Windows fixes, and can remove itself when you are done.
-          </p>
-        </div>
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={demoMode} onChange={(event) => (event.target.checked ? startDemo() : onCleanup())} />
-          Demo Mode
-        </label>
+    <div id="top" className="relative mx-auto min-h-screen max-w-5xl px-5 pb-16 pt-6">
+      <MatrixRain fast={scanProgress !== null || Boolean(fixRun?.running)} />
+      <header className="mb-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <button className="rt-logo" onClick={() => { setView("dashboard"); chooseView(false); }}>RodTune<span className="rt-cursor" aria-hidden="true" /></button>
+        <nav className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="Main">
+          <button className="rt-tab" aria-current={view === "dashboard" ? "page" : undefined} onClick={() => setView("dashboard")}>My PC</button>
+          <button className="rt-tab" aria-current={view === "history" ? "page" : undefined} onClick={() => setView("history")}>History</button>
+          {demoMode && <button className="rt-tab" disabled={busy} onClick={() => void onCleanup()}>Leave example</button>}
+        </nav>
       </header>
 
-      <div className="mb-6 flex flex-wrap gap-2">
-        <button className={`rounded-lg px-4 py-2 text-sm ${view === "dashboard" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("dashboard")}>Dashboard</button>
-        <button className={`rounded-lg px-4 py-2 text-sm ${view === "history" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("history")}>History</button>
-      </div>
+      {demoMode && <p className="mb-6 text-sm text-amber-300">This is an example PC, not yours. Nothing here changes your computer.</p>}
+      {view === "dashboard" && <ScanProgressBar state={scanProgress} />}
 
       {view === "history" && (
         <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => void onDeleteHistory()} />
       )}
 
-      {view === "dashboard" && !connected && (
-        <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <h2 className="text-lg font-semibold">How it works</h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-zinc-300">
-              <li>Download the helper and double-click it.</li>
-              <li>It scans your PC and opens this page with the results.</li>
-              <li>Start with the top 3 things. Fix what you want, and undo any change later.</li>
-            </ol>
-            <p className="mt-4 text-sm text-zinc-400">It checks your RAM speed, monitor refresh rate, Windows gaming settings, graphics drivers, startup apps, and more. Nothing changes until you press a Fix button.</p>
-            <details className="mt-3 text-sm text-zinc-400">
-              <summary className="cursor-pointer underline">Windows shows a warning when I open it</summary>
-              <p className="mt-2">Windows SmartScreen may say "Windows protected your PC" because the helper is a small tool without a paid certificate. Click <strong>More info</strong>, then <strong>Run anyway</strong>. If your browser warns about the download, choose to keep it.</p>
-            </details>
-          </Card>
-          <Card>
-            <h2 className="text-lg font-semibold">{helperReachable ? "RodTune helper is running" : HELPER_MISSING_TITLE}</h2>
-            {!helperReachable && (
-              <p className="mt-2 text-sm text-zinc-400">Download it, then double-click the file. This page connects by itself within a few seconds. The file may be named RodTune-Helper(1).exe, which is fine.</p>
-            )}
-              <label className="mt-4 block text-sm text-zinc-300">
-              Your name or Discord handle (needed before auto-send)
-              <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
-              {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
-            </label>
-            <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
-            <p className="mt-3 text-sm text-zinc-500">If this page does not connect, enter the 6-character code shown in the helper tray tooltip.</p>
-            <p className="mt-2 text-sm text-zinc-500">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay.</p>
-            <div className="mt-4 flex gap-2">
-              <input className="w-28 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 uppercase" maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !configReady} onClick={() => void onPair()}>Pair helper</button>
-            </div>
-            <label className="mt-4 flex items-center gap-2 text-sm text-zinc-300">
-              <input type="checkbox" checked={autoSend} onChange={(event) => setAutoSend(event.target.checked)} />
-              Auto-send scan report to Erod
-            </label>
-            <p className="mt-3 text-sm text-zinc-500">Every scan is also saved to this PC history, even if auto-send is off. You can delete that history later.</p>
-          </Card>
-        </motion.section>
+      {view === "dashboard" && !connected && !scanProgress && (
+        <ConnectHome
+          downloadUrl={config.helperDownloadUrl}
+          helperReachable={helperReachable}
+          busy={busy}
+          ready={configReady}
+          pairingCode={pairingCode}
+          onPairingCode={setPairingCode}
+          onPair={() => void onPair()}
+          displayName={displayName}
+          onName={(name) => void applyChosenName(name, "Edited")}
+          autoSend={autoSend}
+          onAutoSend={setAutoSend}
+          onDemo={startDemo}
+        />
       )}
 
-      {view === "dashboard" && connected && report && (
+      {view === "dashboard" && connected && !report && !scanProgress && (
+        <section className="rt-panel">
+          <h1 className="text-xl font-semibold">RodTune is connected but has no results yet</h1>
+          <button className="rt-button mt-4" disabled={busy} onClick={() => void runScan()}>Check my PC</button>
+        </section>
+      )}
+
+      {view === "dashboard" && connected && report && !fullView && (
+        <SimpleHome
+          report={report}
+          busy={busy}
+          run={fixRun}
+          startupPanel={<StartupPanel apps={report.startupApps} busy={busy} onToggle={toggleStartupGroup} onUndo={() => void undoStartupChoices()} />}
+          shareLabel={report.appliedFixes.length ? "Send my new results to Erod" : "Send my results to Erod"}
+          onRun={() => void runFixes(easyFixes(report), false)}
+          onUndoRun={() => void undoRun()}
+          onAction={(action) => void runCardAction(action)}
+          onRescan={() => { setFixRun(null); void runScan(); }}
+          onShare={() => {
+            if (demoMode) setStatus("This is an example, so there is nothing to send.");
+            else void ensureReportName(report).then((name) => submitReport(report, report.appliedFixes.length ? "updated" : "scan", name));
+          }}
+          onFullView={() => chooseView(true)}
+          onFinish={() => void onCleanup()}
+        />
+      )}
+
+      {view === "dashboard" && connected && report && fullView && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-semibold">All the technical details</h1>
+            <button className="rt-button rt-button-quiet" onClick={() => chooseView(false)}>Back to the simple view</button>
+          </div>
           {(diffLines.length > 0 || biosLeft.length > 0) && (
             <Card>
               <div className="flex items-start justify-between gap-3">
@@ -1048,8 +1131,7 @@ export default function App() {
         </motion.div>
       )}
 
-      {view === "dashboard" && <ScanProgressBar state={scanProgress} />}
-      <p className="mt-8 text-sm text-zinc-500" role="status" aria-live="polite">{scanProgress ? "" : displayStatus(status, connected)}</p>
+      <p className="rt-status" role="status" aria-live="polite">{!quiet && <span key={`${status}-${busy}`}>{displayStatus(status, connected)}</span>}</p>
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}
@@ -1057,6 +1139,7 @@ export default function App() {
           board={report.hardware.motherboard}
           biosVersion={report.hardware.biosVersion}
           biosDate={report.hardware.biosDate}
+          status={status}
           onBrand={setBiosBrand}
           onClose={() => setBiosTopic(null)}
           onRestart={() => void restartBios()}

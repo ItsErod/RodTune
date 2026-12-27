@@ -107,13 +107,6 @@ export function applyFix(target: HelperTarget, fix: string, startupIds: string[]
   });
 }
 
-export function applyAll(target: HelperTarget, createRestorePoint = false) {
-  return helperFetch<{ results: { success: boolean; message: string }[] }>(target, "/api/fix-all", {
-    method: "POST",
-    body: JSON.stringify({ createRestorePoint })
-  });
-}
-
 export function listBackups(target: HelperTarget): Promise<BackupItem[]> {
   return helperFetch<BackupItem[]>(target, "/api/backups");
 }

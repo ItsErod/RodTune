@@ -1,16 +1,31 @@
 @import "tailwindcss";
 
+/* Every screen uses the zinc scale, so tinting it here turns the whole site phosphor green. */
+@theme {
+  --color-zinc-100: #eafff2;
+  --color-zinc-200: #d3efdf;
+  --color-zinc-300: #bcd9c8;
+  --color-zinc-400: #93b5a2;
+  --color-zinc-500: #7fa08e;
+  --color-zinc-600: #6a8b79;
+  --color-zinc-700: #25523a;
+  --color-zinc-800: #143524;
+  --color-zinc-900: #0a1c13;
+  --color-zinc-950: #050f0a;
+  --color-emerald-400: #39ff88;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
 :root {
   color-scheme: dark;
   font-family: "Segoe UI", Inter, system-ui, sans-serif;
-  background: #09090b;
-  color: #f4f4f5;
+  background: #020604;
+  color: #eafff2;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background: #09090b;
 }
 
 button, input {
@@ -34,23 +49,23 @@ button:disabled {
 }
 
 .anchor-flash {
-  outline: 2px solid #f4f4f5;
+  outline: 2px solid #39ff88;
   outline-offset: 3px;
 }
 
 /* Motion for the scan progress bar, cards and buttons. Transforms and opacity only, so it stays smooth at high refresh rates. */
 .scan-progress-card {
   margin-top: 1rem;
-  border: 1px solid #27272a;
+  border: 1px solid #143524;
   border-radius: 0.9rem;
   padding: 0.9rem 1rem 0.8rem;
-  background: radial-gradient(120% 160% at 0% 0%, rgba(99, 102, 241, 0.16), transparent 55%), #09090b;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02) inset, 0 10px 40px -24px rgba(129, 140, 248, 0.6);
+  background: #050f0a;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02) inset, 0 10px 40px -24px rgba(57, 255, 136, 0.5);
 }
 
 .scan-percent {
   font-weight: 600;
-  background: linear-gradient(90deg, #f4f4f5, #a5b4fc, #f4f4f5);
+  background: linear-gradient(90deg, #eafff2, #39ff88, #eafff2);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -62,8 +77,8 @@ button:disabled {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #818cf8;
-  box-shadow: 0 0 12px #818cf8;
+  background: #39ff88;
+  box-shadow: 0 0 12px #39ff88;
   animation: scanPulse 1.2s ease-in-out infinite;
 }
 
@@ -74,7 +89,7 @@ button:disabled {
   margin-top: 0.7rem;
   height: 10px;
   border-radius: 999px;
-  background: #18181b;
+  background: #0a1c13;
   overflow: hidden;
 }
 
@@ -83,10 +98,10 @@ button:disabled {
   inset: 0;
   transform-origin: left center;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4f46e5, #818cf8 35%, #e0e7ff 50%, #818cf8 65%, #4f46e5);
+  background: linear-gradient(90deg, #0c7a3c, #22e06f 35%, #d8ffe6 50%, #22e06f 65%, #0c7a3c);
   background-size: 220% 100%;
   animation: scanGradient 2.2s linear infinite;
-  box-shadow: 0 0 18px rgba(129, 140, 248, 0.75);
+  box-shadow: 0 0 18px rgba(57, 255, 136, 0.6);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
@@ -120,31 +135,15 @@ button:disabled {
   opacity: 0.9;
 }
 
-.scan-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
-  margin: 0.65rem 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72rem;
-  text-transform: capitalize;
-}
-
-.scan-step { color: #52525b; transition: color 240ms ease; }
-.scan-step-active { color: #c7d2fe; }
-.scan-step-done { color: #a1a1aa; }
-.scan-step-done::before { content: "\2713 "; color: #4ade80; }
-
 @keyframes scanGradient { from { background-position: 0% 50%; } to { background-position: 220% 50%; } }
 @keyframes scanShimmer { from { background-position: 150% 0; } to { background-position: -150% 0; } }
 @keyframes scanTextSweep { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
 @keyframes scanPulse { 0%, 100% { opacity: 0.55; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
 
 button { transition: transform 140ms ease-out, background-color 140ms ease-out, border-color 140ms ease-out, box-shadow 180ms ease-out, opacity 140ms ease-out; }
-button:hover:not(:disabled) { box-shadow: 0 6px 22px -10px rgba(165, 180, 252, 0.55); }
+button:hover:not(:disabled) { box-shadow: 0 6px 22px -10px rgba(57, 255, 136, 0.5); }
 .rt-card { transition: transform 180ms ease-out, border-color 180ms ease-out, box-shadow 220ms ease-out; }
-.rt-card:hover { transform: translateY(-2px); border-color: #3f3f46; box-shadow: 0 14px 34px -22px rgba(165, 180, 252, 0.5); }
+.rt-card:hover { border-color: #25523a; box-shadow: 0 14px 34px -22px rgba(57, 255, 136, 0.4); }
 
 .fix-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 5.5rem; }
 .fix-btn-label { transition: opacity 160ms ease, transform 160ms ease; }
@@ -157,19 +156,76 @@ button:hover:not(:disabled) { box-shadow: 0 6px 22px -10px rgba(165, 180, 252, 0
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
-  button:hover:not(:disabled), .rt-card:hover { transform: none; }
+  button:hover:not(:disabled) { transform: none; }
 }
 
 :focus-visible {
-  outline: 2px solid #a5b4fc;
+  outline: 2px solid #39ff88;
   outline-offset: 2px;
 }
 
 summary:focus-visible {
-  outline: 2px solid #a5b4fc;
+  outline: 2px solid #39ff88;
   outline-offset: 2px;
 }
 
 details > summary {
   list-style-position: outside;
 }
+
+/* Matrix look */
+.matrix-rain { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; opacity: 0.2; transition: opacity 600ms ease; pointer-events: none; -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35), #000 80%); mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35), #000 80%); }
+.matrix-rain-fast { opacity: 0.5; }
+@media (max-width: 767px) { .matrix-rain { -webkit-mask-image: none; mask-image: none; opacity: 0.12; } .matrix-rain-fast { opacity: 0.25; } }
+
+.bg-zinc-100 { background-color: #39ff88; }
+
+.rt-logo { font-family: var(--font-mono); font-size: 1.25rem; font-weight: 600; color: #39ff88; }
+.rt-cursor { display: inline-block; width: 0.6em; height: 1.05em; margin-left: 0.2em; vertical-align: -0.15em; background: #39ff88; animation: rtBlink 1.1s steps(1) infinite; }
+.rt-tab { padding: 0.5rem 0; border-bottom: 2px solid transparent; color: #bcd9c8; }
+.rt-tab[aria-current="page"] { border-color: #39ff88; color: #eafff2; }
+
+.rt-title { font-family: var(--font-mono); font-size: clamp(2.1rem, 6vw, 3.6rem); font-weight: 600; line-height: 1.12; letter-spacing: -0.03em; text-wrap: balance; text-shadow: 0 0 34px rgba(57, 255, 136, 0.35); }
+.rt-title-small { font-size: clamp(1.7rem, 4.4vw, 2.5rem); }
+
+.rt-panel { border: 1px solid #143524; border-radius: 0.75rem; padding: 1.5rem; background: rgba(5, 15, 10, 0.94); }
+.rt-step { transition: border-color 300ms ease, box-shadow 300ms ease; }
+.rt-step-now { border-color: #39ff88; box-shadow: 0 0 36px -14px #39ff88; }
+.rt-step-number { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center; border: 1px solid #25523a; border-radius: 0.5rem; font-family: var(--font-mono); font-size: 1.2rem; color: #39ff88; }
+.rt-step-done .rt-step-number { background: #39ff88; color: #050f0a; }
+
+.rt-button { display: inline-flex; min-height: 3rem; align-items: center; justify-content: center; border: 1px solid #39ff88; border-radius: 0.5rem; padding: 0.65rem 1.35rem; background: #39ff88; color: #03110a; font-weight: 600; text-align: center; cursor: pointer; }
+a.rt-button { transition: transform 140ms ease-out, box-shadow 180ms ease-out; }
+a.rt-button:hover { transform: translateY(-1px); box-shadow: 0 0 34px -8px #39ff88; }
+.rt-button-big { min-height: 4rem; padding: 0.9rem 2rem; font-size: 1.25rem; }
+.rt-button-quiet { border-color: #2f7550; background: #07170f; color: #eafff2; }
+.rt-button-pulse:not(:disabled) { animation: rtGlow 2.6s ease-in-out infinite; }
+.rt-link { min-height: 2.75rem; color: #bcd9c8; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rt-link:hover { color: #39ff88; }
+button.rt-link:hover:not(:disabled), button.rt-tab:hover:not(:disabled), button.rt-logo:hover:not(:disabled) { transform: none; box-shadow: none; }
+.rt-input { min-height: 3rem; border: 1px solid #2f7550; border-radius: 0.5rem; padding: 0.6rem 0.9rem; background: #020604; color: #eafff2; }
+.rt-input::placeholder { color: #6a8b79; }
+.rt-check { width: 1.25rem; height: 1.25rem; flex-shrink: 0; accent-color: #39ff88; }
+
+.rt-fold { border: 1px solid #143524; border-radius: 0.75rem; background: rgba(5, 15, 10, 0.94); }
+.rt-fold > summary { padding: 1rem 1.25rem; cursor: pointer; }
+.rt-fold > :not(summary) { max-width: 65ch; padding: 0 1.25rem 1.25rem; line-height: 1.75; }
+
+.rt-steps { display: grid; gap: 1.25rem; counter-reset: step; }
+.rt-steps > li { position: relative; padding-left: 3rem; counter-increment: step; }
+.rt-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 2rem; height: 2rem; border: 1px solid #25523a; border-radius: 0.4rem; font-family: var(--font-mono); line-height: 1.9rem; text-align: center; color: #39ff88; }
+
+.rt-run { display: flex; align-items: flex-start; gap: 0.9rem; font-size: 1.1rem; transition: opacity 300ms ease; }
+.rt-run-waiting { opacity: 0.55; }
+.rt-run-mark { display: inline-flex; width: 1.75rem; height: 1.75rem; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #25523a; border-radius: 0.35rem; font-weight: 700; }
+.rt-run-mark .fix-spinner { border-color: #25523a; border-top-color: #39ff88; }
+.rt-run-done .rt-run-mark { border-color: #39ff88; background: #39ff88; color: #03110a; animation: fixPop 260ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.rt-run-failed .rt-run-mark { border-color: #fcd34d; color: #fcd34d; }
+.rt-dial { max-width: 60vw; filter: drop-shadow(0 0 22px rgba(57, 255, 136, 0.28)); }
+
+.rt-status { position: sticky; bottom: 1rem; z-index: 10; margin: 2rem 0 0; text-align: center; pointer-events: none; }
+.rt-status > span { display: inline-block; max-width: 100%; border: 1px solid #2f7550; border-radius: 0.5rem; padding: 0.75rem 1.1rem; background: #07170f; animation: rtFade 400ms ease 10s forwards; }
+
+@keyframes rtFade { to { opacity: 0; visibility: hidden; } }
+@keyframes rtBlink { 50% { opacity: 0; } }
+@keyframes rtGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(57, 255, 136, 0); } 50% { box-shadow: 0 0 34px -2px rgba(57, 255, 136, 0.55); } }

@@ -50,6 +50,10 @@ const STEPS: { match: (id: string) => boolean; step: Omit<NextStep, "id"> }[] = 
     step: { title: "Your graphics card software may be old", text: "Newer versions often fix stutter and crashes in games.", tag: "Worth doing", action: { kind: "driver", label: "Check for an update" } }
   },
   {
+    match: (id) => id === "gpu-temp" || id === "cpu-temp",
+    step: { title: "Your PC is running warm", text: "If you've just been playing, that's normal. If not, close other apps and check again. Dust in the fans can also cause it.", tag: "Good to know" }
+  },
+  {
     match: (id) => id === "kernel-power",
     step: { title: "Your PC turned off without warning", text: "If it only happened once, such as in a power cut, you can ignore it. If it keeps happening, ask someone to take a look.", tag: "Good to know" }
   },

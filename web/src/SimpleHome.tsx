@@ -182,7 +182,7 @@ export function SimpleHome({
     <div className="space-y-10">
       <section className="grid items-center gap-8 py-4 md:grid-cols-[1fr_auto]">
         <div className="order-2 md:order-1">
-          <ResultHeading report={report} run={run} fixCount={fixes.length} />
+          <ResultHeading report={report} run={run} fixCount={fixes.length} nextCount={shown.length} />
           {run ? (
             <RunList run={run} />
           ) : fixes.length > 0 ? (
@@ -239,7 +239,7 @@ export function SimpleHome({
   );
 }
 
-function ResultHeading({ report, run, fixCount }: { report: ScanReport; run: FixRun | null; fixCount: number }) {
+function ResultHeading({ report, run, fixCount, nextCount }: { report: ScanReport; run: FixRun | null; fixCount: number; nextCount: number }) {
   let title = "Your PC is set up well.";
   let text = "RodTune didn't find anything it needs to fix for you.";
   if (run?.running) {
@@ -257,6 +257,9 @@ function ResultHeading({ report, run, fixCount }: { report: ScanReport; run: Fix
   } else if (fixCount > 0) {
     title = fixCount === 1 ? "RodTune can fix 1 thing right now." : `RodTune can fix ${fixCount} things right now.`;
     text = "Click the green button and RodTune does the rest.";
+  } else if (nextCount > 0) {
+    title = "Your settings look good.";
+    text = nextCount === 1 ? "There's nothing for RodTune to fix, but 1 thing below is worth a look." : `There's nothing for RodTune to fix, but ${nextCount} things below are worth a look.`;
   }
   return (
     <div aria-live="polite">

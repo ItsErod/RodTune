@@ -34,6 +34,12 @@ test("unknown problems are counted, not dropped", () => {
   assert.deepEqual(nextSteps({ findings: [f("something-new", "Warning")] }), { shown: [], hidden: 1 });
 });
 
+test("a warm PC gets one plain card, not a hidden technical item", () => {
+  const { shown, hidden } = nextSteps({ findings: [f("gpu-temp", "Warning"), f("cpu-temp", "Warning")] });
+  assert.equal(shown.length, 1);
+  assert.equal(hidden, 0);
+});
+
 test("score words", () => {
   assert.equal(scoreWord(44), "Needs some help");
   assert.equal(scoreWord(95), "Running great");

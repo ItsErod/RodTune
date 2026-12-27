@@ -30,7 +30,7 @@ import {
   undoStartupApply,
   type HelperTarget
 } from "./api";
-import { diffBaseline, loadBaseline, resetBaseline, saveBaseline, stillNeedsBios, type BaselineSnapshot } from "./baseline";
+import { diffBaseline, loadBaseline, resetBaseline, saveBaseline, snapshotFromReport, stillNeedsBios, type BaselineSnapshot } from "./baseline";
 import { demoHistory, demoReport } from "./demo";
 import {
   clearLocalHistory,
@@ -293,10 +293,11 @@ export default function App() {
     connectRef.current = connect;
   });
 
-  function applyBaseline(next: ScanReport) {
-    const existing = loadBaseline();
+  // The example keeps its "before" in memory only, so it never becomes this PC's saved baseline.
+  function applyBaseline(next: ScanReport, example = demoMode) {
+    const existing = example ? (demoMode ? baseline : null) : loadBaseline();
     if (!existing) {
-      setBaseline(saveBaseline(next, displayName));
+      setBaseline(example ? snapshotFromReport(next, "") : saveBaseline(next, displayName));
       setDiffLines([]);
       setBiosLeft(stillNeedsBios(next));
       return;
@@ -409,7 +410,7 @@ export default function App() {
     setCloseOverlays([]);
     setTipsOpen(true);
     setView("dashboard");
-    applyBaseline(next);
+    applyBaseline(next, true);
     setStatus("This is an example PC, not yours. Nothing here changes your computer.");
     window.scrollTo({ top: 0 });
   }
@@ -741,6 +742,11 @@ export default function App() {
     if (demoMode) {
       setReport(null);
       setDemoMode(false);
+      setBaseline(loadBaseline());
+      setDiffLines([]);
+      setDisplayName(loadRememberedName(historyKey));
+      setNameSource("");
+      setHistoryScans(historyKey ? loadLocalHistory(historyKey) : []);
       setStatus(FIRST_STATUS);
       return;
     }

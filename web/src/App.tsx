@@ -85,6 +85,22 @@ const SCAN_STEPS = [
   "Checking your PC's health"
 ];
 
+const NAV_ITEMS: { id: View; label: string; short: string; icon: string }[] = [
+  { id: "dashboard", label: "Dashboard", short: "Home", icon: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" },
+  { id: "games", label: "Game boosts", short: "Games", icon: "M7 8h10a4 4 0 0 1 0 8h-1.2l-1.3 2H9.5L8.2 16H7a4 4 0 0 1 0-8zm2.2 2.2v1.6H7.6v1.6h1.6v1.6h1.6v-1.6h1.6v-1.6h-1.6v-1.6zm6.3.4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm2 2.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z" },
+  { id: "health", label: "PC Health", short: "Health", icon: "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" },
+  { id: "history", label: "History", short: "History", icon: "M12 5a7 7 0 1 1-6.3 4H3l3.5-3.5L10 9H7.8A5 5 0 1 0 12 7zm-1 3h2v5l3 2-1 1.6-4-2.4z" },
+  { id: "settings", label: "Settings", short: "Settings", icon: "M12 8.5A3.5 3.5 0 1 1 8.5 12 3.5 3.5 0 0 1 12 8.5zm8.1 2.2-1.7-.3a6.6 6.6 0 0 0-.6-1.4l1-1.4-1.8-1.8-1.4 1a6.6 6.6 0 0 0-1.4-.6l-.3-1.7h-2.6l-.3 1.7a6.6 6.6 0 0 0-1.4.6l-1.4-1-1.8 1.8 1 1.4a6.6 6.6 0 0 0-.6 1.4l-1.7.3v2.6l1.7.3c.1.5.3 1 .6 1.4l-1 1.4 1.8 1.8 1.4-1c.4.3.9.5 1.4.6l.3 1.7h2.6l.3-1.7c.5-.1 1-.3 1.4-.6l1.4 1 1.8-1.8-1-1.4c.3-.4.5-.9.6-1.4l1.7-.3z" }
+];
+
+function NavIcon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d={d} />
+    </svg>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
   const [config, setConfig] = useState<SiteConfig>(defaultConfig);
@@ -245,9 +261,9 @@ export default function App() {
       const next = demoMode || !active ? structuredClone(demoReport) : await scanPc(active);
       if (demoMode || !active) await wait(reduced ? 200 : 1800);
       window.clearInterval(tick);
+      setScanStep(SCAN_STEPS.length);
       setScanPercent(100);
-      setScanStep(SCAN_STEPS.length - 1);
-      await wait(reduced ? 50 : 350);
+      await wait(reduced ? 50 : 420);
       setReport(next);
       setStage("idle");
       setStatus("Scan finished. Here is what we can do.");
@@ -290,7 +306,6 @@ export default function App() {
   function startDemo() {
     setDemoMode(true);
     setTarget(null);
-    setReport(structuredClone(demoReport));
     setDisplayName("Demo Friend");
     setNameSource("Discord");
     setHistoryScans(structuredClone(demoHistory));
@@ -299,9 +314,8 @@ export default function App() {
       { id: "flush-dns", title: "Refresh internet name lookup", plain: "Clears a stale list Windows uses to find game servers.", jargonHint: "DNS, internet name lookup", needsAdmin: false, section: "fps", confirm: "Refresh the internet name lookup list?" },
       { id: "sfc-scannow", title: "Check Windows system files", plain: "Asks Windows to find and repair broken system files.", jargonHint: "SFC, Windows file checker", needsAdmin: true, section: "audit", confirm: "Check Windows system files now?" }
     ]);
-    setStatus("Demo Mode is showing a sample gaming PC.");
     setView("dashboard");
-    setStage("idle");
+    void runScan(null, "Demo Friend", null);
   }
 
   async function onFix(finding: Finding) {
@@ -507,55 +521,58 @@ export default function App() {
   }
 
   const connected = Boolean(target) || demoMode;
+  const quietStatus = status === HELPER_MISSING_STATUS || status === "Open FPSTune on this PC, or try Demo Mode.";
 
   return (
     <div className={"rt-shell retro-scanlines theme-" + theme}>
       <AnimatePresence>{showIntro && <Intro onDone={() => setShowIntro(false)} />}</AnimatePresence>
       <BackgroundFx theme={theme} />
-      <div className="rt-app mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 md:flex-row md:gap-5">
-        <aside className="rt-card mb-4 w-full p-4 md:mb-0 md:w-56">
-          <div className="flex items-center gap-2">
-            <img src="/icon-32.png" alt="" width="32" height="32" className="brand-icon" />
+      <div className="rt-app">
+        <aside className="rt-card rt-sidebar">
+          <div className="rt-brand">
+            <img src="/icon-32.png" alt="" width="36" height="36" className="brand-icon" />
             <strong className="wordmark"><span className="word-fps">FPS</span><span className="word-tune">Tune</span></strong>
           </div>
-          <nav className="mt-5 grid gap-1 text-sm">
-            {([
-              ["dashboard", "Dashboard"],
-              ["games", "Game boosts"],
-              ["health", "PC Health"],
-              ["history", "History"],
-              ["settings", "Settings"]
-            ] as [View, string][]).map(([id, label]) => (
-              <button key={id} className={"rounded-xl px-3 py-2 text-left " + (view === id ? "rt-btn" : "rt-btn-ghost")} onClick={() => setView(id)}>{label}</button>
+          <nav className="rt-nav" aria-label="Main">
+            {NAV_ITEMS.map((item) => (
+              <button key={item.id} className={"rt-nav-btn " + (view === item.id ? "rt-btn" : "rt-btn-ghost")} onClick={() => setView(item.id)}>
+                <NavIcon d={item.icon} />
+                {item.label}
+              </button>
             ))}
           </nav>
-          <p className="mt-6 text-xs rt-muted">Safe to try. You can undo changes.</p>
+          <p className="rt-sidebar-note rt-muted">Safe to try. You can undo changes.</p>
         </aside>
 
-        <main className="min-w-0 flex-1">
-          <header className="mb-4 flex flex-wrap items-center justify-end gap-3">
-            <div className="theme-picker" aria-label="Theme picker">
-              {THEMES.map((item) => (
-                <button
-                  key={item.id}
-                  className="theme-swatch"
-                  title={item.name}
-                  aria-label={item.name}
-                  aria-pressed={theme === item.id}
-                  style={{ background: `linear-gradient(135deg, ${item.swatches[0]}, ${item.swatches[1]})` }}
-                  onClick={() => chooseTheme(item.id)}
-                />
-              ))}
+        <main className="rt-main">
+          <header className="rt-header">
+            <div className="rt-brand md-only-brand">
+              <img src="/icon-32.png" alt="" width="32" height="32" className="brand-icon" />
+              <strong className="wordmark"><span className="word-fps">FPS</span><span className="word-tune">Tune</span></strong>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="rt-header-actions">
+              <div className="theme-picker" aria-label="Theme picker">
+                <span className="theme-picker-label">Theme</span>
+                {THEMES.map((item) => (
+                  <button
+                    key={item.id}
+                    className="theme-swatch"
+                    title={item.name}
+                    aria-label={item.name}
+                    aria-pressed={theme === item.id}
+                    style={{ background: `linear-gradient(135deg, ${item.swatches[0]}, ${item.swatches[1]})` }}
+                    onClick={() => chooseTheme(item.id)}
+                  />
+                ))}
+              </div>
               <button className="rt-btn rt-btn-ghost" onClick={() => setShowDetails((open) => !open)}>{showDetails ? "Hide details" : "Show details"}</button>
-              <button className="rt-btn" disabled={busy} onClick={() => connected ? void runScan() : startDemo()}>{connected ? "Scan again" : "Try Demo Mode"}</button>
+              {connected && <button className="rt-btn" disabled={busy} onClick={() => void runScan()}>Scan again</button>}
             </div>
           </header>
 
-          <AnimatePresence mode="wait">
+          <AnimatePresence>
             {stage === "scan" && (
-              <motion.section key="scan" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rt-card p-6">
+              <motion.section key="scan" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rt-card rt-card-pad">
                 <h1 className="text-3xl font-semibold">Getting to know your PC.</h1>
                 <p className="mt-2 rt-muted">This only takes a moment.</p>
                 <div className="mt-6 grid gap-6 md:grid-cols-[180px_1fr]">
@@ -578,7 +595,7 @@ export default function App() {
             )}
 
             {stage === "success" && report && (
-              <motion.section key="success" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="rt-card p-8 text-center">
+              <motion.section key="success" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="rt-card rt-card-pad text-center">
                 <motion.div initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-3xl" style={{ background: "var(--good)", color: "#052e16" }}>✓</motion.div>
                 <h1 className="mt-4 text-3xl font-semibold">You're ready to play!</h1>
                 <p className="mt-2 rt-muted">That change is done. You can undo any time.</p>
@@ -595,28 +612,68 @@ export default function App() {
             )}
 
             {stage === "idle" && view === "dashboard" && !connected && (
-              <motion.section key="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid gap-4 md:grid-cols-2">
-                <div className="rt-card p-5">
-                  <h1 className="text-3xl font-semibold">Let's make your games faster.</h1>
-                  <p className="mt-3 rt-muted">Open {PRODUCT_NAME} on this PC. It stays in the tray, scans when you click it, and walks you through easy fixes.</p>
-                  <a className="rt-btn mt-4 inline-flex" href={config.helperDownloadUrl}>Download {PRODUCT_NAME}</a>
+              <motion.section key="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="landing">
+                <div className="rt-card landing-hero">
+                  <SpeedGauge value={78} label="Ready when you are" size={176} />
+                  <div>
+                    <h1>Let's make your games faster.</h1>
+                    <p className="rt-muted">Download {PRODUCT_NAME}, open it from the tray, and scan this PC. Nothing changes until you choose a Fix.</p>
+                    <div className="landing-actions">
+                      <a className="rt-btn inline-flex" href={config.helperDownloadUrl}>Download {PRODUCT_NAME}</a>
+                      <button className="rt-btn rt-btn-ghost" onClick={startDemo}>Try Demo Mode</button>
+                    </div>
+                    <p className="rt-status" role="status">{helperReachable ? PRODUCT_NAME + " is open. Enter the tray code to connect." : HELPER_MISSING_TITLE}</p>
+                  </div>
                 </div>
-                <div className="rt-card p-5">
-                  <h2 className="text-lg font-semibold">{helperReachable ? PRODUCT_NAME + " is open" : HELPER_MISSING_TITLE}</h2>
-                  <p className="mt-2 text-sm rt-muted">If this page does not connect, enter the 6-letter code from the tray icon.</p>
-                  <div className="mt-4 flex gap-2">
-                    <input className="w-28 rounded-xl border px-3 py-2 uppercase" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
+                <div className="step-grid">
+                  <article className="rt-card step-card">
+                    <span className="step-index">1</span>
+                    <h2>Download</h2>
+                    <p className="rt-muted">Get {PRODUCT_NAME} for this PC. It stays small and sits in the tray.</p>
+                  </article>
+                  <article className="rt-card step-card">
+                    <span className="step-index">2</span>
+                    <h2>Open from the tray</h2>
+                    <p className="rt-muted">Click the speedometer icon. The page connects, or you can type the 6-letter code.</p>
+                  </article>
+                  <article className="rt-card step-card">
+                    <span className="step-index">3</span>
+                    <h2>Scan</h2>
+                    <p className="rt-muted">See what is slowing games, then fix one thing at a time. Undo is always there.</p>
+                  </article>
+                </div>
+                <div className="preview-grid">
+                  <article className="rt-card preview-card">
+                    <p className="rt-accent">Preview</p>
+                    <h2>Refresh rate</h2>
+                    <p className="rt-muted">A scan can find a monitor stuck below its full speed.</p>
+                  </article>
+                  <article className="rt-card preview-card">
+                    <p className="rt-accent">Preview</p>
+                    <h2>Game recording</h2>
+                    <p className="rt-muted">Background capture can cause stutter. The scan explains it in plain words.</p>
+                  </article>
+                  <article className="rt-card preview-card">
+                    <p className="rt-accent">Preview</p>
+                    <h2>PC Health</h2>
+                    <p className="rt-muted">Search, sound, drive space, and other Windows problems get their own quiet list.</p>
+                  </article>
+                </div>
+                <div className="rt-card connect-card">
+                  <h2>{helperReachable ? PRODUCT_NAME + " is open" : "Connect with the tray code"}</h2>
+                  <p className="rt-muted">If this page does not connect, enter the 6-letter code from the tray icon.</p>
+                  <div className="pair-row">
+                    <input maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" aria-label="Pairing code" />
                     <button className="rt-btn" disabled={busy} onClick={() => void onPair()}>Connect</button>
                   </div>
-                  <button className="rt-btn rt-btn-ghost mt-3" onClick={startDemo}>Try Demo Mode</button>
                 </div>
               </motion.section>
             )}
 
             {stage === "idle" && view === "dashboard" && connected && report && (
-              <motion.div key="dash" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-                <section className="rt-card hero-card p-5" style={{ background: "var(--hero)" }}>
-                  <div className="grid gap-4 md:grid-cols-[160px_1fr_auto] md:items-center">
+              <motion.div key="dash" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="rt-stack">
+                <section className="rt-card hero-card rt-card-pad" style={{ background: "var(--hero)" }}>
+                  <div className="hero-grid">
                     <ScoreRing value={report.healthScore} label={scoreWord(report.healthScore)} />
                     <div className="hero-copy">
                       <h1 className="text-3xl font-semibold">{theme === "bold" ? "Let's play without the lag." : theme === "minimal" ? "A smoother game starts here." : theme === "glass" ? "Ready for a smoother game?" : theme === "retro" ? "Let's get you playing." : "Let's make your games faster."}</h1>
@@ -626,26 +683,26 @@ export default function App() {
                   </div>
                 </section>
 
-                <section className="space-y-3">
-                  <div className="flex items-end justify-between">
-                    <h2 className="text-lg font-semibold">Ways to boost your games</h2>
-                    <span className="text-sm rt-muted">{boosts.length} things we can improve</span>
+                <section className="rt-stack">
+                  <div className="flex items-end justify-between gap-3">
+                    <h2 className="text-xl font-semibold">Ways to boost your games</h2>
+                    <span className="rt-muted">{boosts.length} things we can improve</span>
                   </div>
                   {boosts.map((finding, index) => (
-                    <motion.article key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index, 8) * 0.05 }} className="rt-card flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+                    <motion.article key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index, 8) * 0.05 }} className="rt-card boost-card md:flex-row md:items-center md:justify-between">
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-wide rt-accent">{impactLabel(finding)}</p>
-                        <h3 className="mt-1 font-semibold">{friendlyTitle(finding)}</h3>
-                        <p className="text-sm rt-muted">{friendlySummary(finding)}</p>
-                        {jargonLine(finding) && <p className="mt-1 text-xs rt-muted">{jargonLine(finding)}</p>}
-                        {showDetails && <p className="mt-2 text-xs rt-muted">{finding.detail}</p>}
+                        <p className="text-sm font-semibold uppercase tracking-wide rt-accent">{impactLabel(finding)}</p>
+                        <h3>{friendlyTitle(finding)}</h3>
+                        <p className="rt-muted">{friendlySummary(finding)}</p>
+                        {jargonLine(finding) && <p className="rt-muted">{jargonLine(finding)}</p>}
+                        {showDetails && <p className="rt-muted">{finding.detail}</p>}
                       </div>
                       <button className="rt-btn" disabled={busy} onClick={() => void onFix(finding)}>{finding.fix && fixName(finding.fix) !== "None" ? "Fix" : finding.biosOnly ? "Show me how" : "See steps"}</button>
                     </motion.article>
                   ))}
                 </section>
 
-                <section className="rt-card p-4">
+                <section className="rt-card rt-card-pad">
                   <h2 className="font-semibold">Quick actions</h2>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {commands.filter((command) => command.section === "fps").map((command) => (
@@ -655,7 +712,7 @@ export default function App() {
                 </section>
 
                 {(report.detectedGames?.length ?? 0) > 0 && (
-                  <section className="rt-card p-4">
+                  <section className="rt-card rt-card-pad">
                     <h2 className="font-semibold">Your games</h2>
                     <div className="mt-3 flex flex-wrap gap-2">
                       {report.detectedGames?.map((game) => (
@@ -688,15 +745,15 @@ export default function App() {
             )}
 
             {stage === "idle" && view === "health" && report && (
-              <motion.section key="health" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-                <div className="rt-card p-5">
+              <motion.section key="health" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="rt-stack">
+                <div className="rt-card rt-card-pad">
                   <h1 className="text-2xl font-semibold">PC Health</h1>
                   <p className="mt-2 rt-muted">{report.audit?.summary || "No health check yet. Scan this PC first."}</p>
                 </div>
                 {(report.audit?.problems ?? []).map((finding) => (
-                  <article key={finding.id} className="rt-card p-4">
+                  <article key={finding.id} className="rt-card rt-card-pad">
                     <h3 className="font-semibold">{friendlyTitle(finding)}</h3>
-                    <p className="text-sm rt-muted">{friendlySummary(finding)}</p>
+                    <p className="rt-muted">{friendlySummary(finding)}</p>
                     {finding.guideSteps && finding.guideSteps.length > 0 && (
                       <details className="mt-2 text-sm">
                         <summary>Show steps</summary>
@@ -706,7 +763,7 @@ export default function App() {
                     {fixName(finding.fix) !== "None" && <button className="rt-btn mt-3" disabled={busy} onClick={() => void onFix(finding)}>Fix</button>}
                   </article>
                 ))}
-                <div className="rt-card p-4">
+                <div className="rt-card rt-card-pad">
                   <h2 className="font-semibold">Troubleshooting</h2>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {commands.filter((command) => command.section === "audit").map((command) => (
@@ -718,12 +775,12 @@ export default function App() {
             )}
 
             {stage === "idle" && view === "games" && report && (
-              <motion.section key="games" className="space-y-3">
+              <motion.section key="games" className="rt-stack">
                 {(report.gameTips ?? []).map((tip) => (
-                  <article key={tip.gameId} className="rt-card p-4">
-                    <h2 className="text-lg font-semibold">{tip.gameName}</h2>
-                    <ul className="mt-2 list-disc pl-5 text-sm rt-muted">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
-                    {tip.settings && <ul className="mt-2 list-disc pl-5 text-sm">{tip.settings.map((line) => <li key={line}>{line}</li>)}</ul>}
+                  <article key={tip.gameId} className="rt-card rt-card-pad">
+                    <h2 className="text-xl font-semibold">{tip.gameName}</h2>
+                    <ul className="mt-3 list-disc pl-5 rt-muted">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
+                    {tip.settings && <ul className="mt-3 list-disc pl-5">{tip.settings.map((line) => <li key={line}>{line}</li>)}</ul>}
                   </article>
                 ))}
               </motion.section>
@@ -734,9 +791,9 @@ export default function App() {
             )}
 
             {stage === "idle" && view === "settings" && (
-              <section className="rt-card space-y-3 p-5">
+              <section className="rt-card rt-card-pad space-y-4">
                 <h1 className="text-2xl font-semibold">Settings</h1>
-                <label className="block text-sm">
+                <label className="block">
                   Your name or Discord handle
                   <input className="mt-1 w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={displayName} onChange={(event) => {
                     setDisplayName(event.target.value);
@@ -780,10 +837,18 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {jobMessage && <p className="mt-4 text-sm rt-muted">{jobMessage}</p>}
-          <p className="mt-6 text-sm rt-muted" role="status">{status}</p>
+          {jobMessage && <p className="rt-status">{jobMessage}</p>}
+          {!quietStatus && <p className="rt-status" role="status">{status}</p>}
         </main>
       </div>
+      <nav className="rt-tabbar" aria-label="Main">
+        {NAV_ITEMS.map((item) => (
+          <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => setView(item.id)}>
+            <NavIcon d={item.icon} />
+            {item.short}
+          </button>
+        ))}
+      </nav>
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}

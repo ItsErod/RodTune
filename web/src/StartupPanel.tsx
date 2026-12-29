@@ -11,9 +11,9 @@ function Switch({ on, pending, disabled, label, onFlip }: { on: boolean; pending
       aria-label={label}
       disabled={disabled || pending}
       onClick={onFlip}
-      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 ${on ? "border-emerald-400 bg-emerald-500" : "border-zinc-600 bg-zinc-800"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+      className={`relative inline-flex h-11 w-16 shrink-0 items-center rounded-full border transition-colors duration-200 ${on ? "border-emerald-400 bg-emerald-500" : "border-zinc-600 bg-zinc-800"} ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
     >
-      <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-6" : "translate-x-1"}`}>
+      <span className={`inline-flex h-8 w-8 items-center justify-center rounded-full bg-white shadow transition-transform duration-200 ${on ? "translate-x-7" : "translate-x-1"}`}>
         {pending && <span className="h-3 w-3 animate-spin rounded-full border-2 border-zinc-400 border-t-transparent" aria-hidden="true" />}
       </span>
     </button>
@@ -65,12 +65,12 @@ export function StartupPanel({
   const onCount = groups.filter((g) => g.enabled).length;
 
   return (
-    <section id="startup-apps" className="rt-card scroll-mt-6 p-5">
+    <section id="startup-apps" className="rt-card rt-card-pad scroll-mt-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Startup apps</h2>
-          <p className="mt-1 text-sm rt-muted">Flip a switch to choose what starts with Windows. Changes apply right away and can be undone. Anti-cheat, drivers, and Windows Security stay locked.</p>
-          <p className="mt-1 text-xs rt-muted">{onCount} of {groups.length} on at startup</p>
+          <p className="mt-2 rt-muted">Flip a switch to choose what starts with Windows. Changes apply right away and can be undone. Anti-cheat, drivers, and Windows Security stay locked.</p>
+          <p className="mt-2 text-sm rt-muted">{onCount} of {groups.length} on at startup</p>
         </div>
       </div>
       <div className="mt-3 rounded-lg border" style={{ borderColor: "var(--card-border)" }}>
@@ -79,18 +79,18 @@ export function StartupPanel({
           const isPending = !!pending[group.key];
           const details = [...group.sources, group.requiresAdmin ? "Needs admin" : "", group.locked ? "Locked for safety" : ""].filter(Boolean).join(" \u00b7 ");
           return (
-            <div key={group.key} className="flex items-center justify-between gap-3 border-b px-3 py-2.5 text-sm last:border-b-0" style={{ borderColor: "var(--card-border)" }}>
+            <div key={group.key} className="flex items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0" style={{ borderColor: "var(--card-border)" }}>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{group.name}</span>
-                  <span className="text-xs rt-muted">{isPending ? "Saving..." : on ? "On" : "Off"}</span>
-                  {group.locked && <span className="rounded border px-1.5 text-[10px] uppercase tracking-wide rt-muted" style={{ borderColor: "var(--card-border)" }}>Locked</span>}
+                  <span className="text-sm rt-muted">{isPending ? "Saving..." : on ? "On" : "Off"}</span>
+                  {group.locked && <span className="rounded border px-2 text-sm uppercase tracking-wide rt-muted" style={{ borderColor: "var(--card-border)" }}>Locked</span>}
                 </div>
-                <button type="button" className="mt-0.5 text-[11px] rt-muted underline decoration-dotted" onClick={() => setOpen((o) => ({ ...o, [group.key]: !o[group.key] }))} title={details}>
+                <button type="button" className="mt-1 min-h-11 text-sm rt-muted underline decoration-dotted" onClick={() => setOpen((o) => ({ ...o, [group.key]: !o[group.key] }))} title={details}>
                   Details
                 </button>
-                {open[group.key] && <p className="mt-0.5 text-[11px] rt-muted">{details}{group.apps.length > 1 ? ` \u00b7 ${group.apps.length} entries, switched together` : ""}</p>}
-                {errors[group.key] && <p className="mt-0.5 text-xs" style={{ color: "var(--danger)" }} role="alert">{errors[group.key]}</p>}
+                {open[group.key] && <p className="mt-1 text-sm rt-muted">{details}{group.apps.length > 1 ? ` \u00b7 ${group.apps.length} entries, switched together` : ""}</p>}
+                {errors[group.key] && <p className="mt-1 text-sm" style={{ color: "var(--danger)" }} role="alert">{errors[group.key]}</p>}
               </div>
               {group.locked ? (
                 <Switch on={on} pending={false} disabled label={`${group.name} is locked`} onFlip={() => undefined} />
@@ -126,16 +126,16 @@ export function OverlayPanel({
 }) {
   const selected = new Set(closeNames);
   return (
-    <section id="overlays" className="rt-card scroll-mt-6 p-5">
+    <section id="overlays" className="rt-card rt-card-pad scroll-mt-6">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Overlays and background apps</h2>
-          <p className="mt-1 text-sm rt-muted">Tick "I use this, keep it" for apps you want running. Kept apps stop costing points and stay remembered. Nothing is closed unless you tick a dedicated overlay helper. Discord, Steam, launchers, browsers, and other user apps are never closed.</p>
+          <p className="mt-2 rt-muted">Tick "I use this, keep it" for apps you want running. Kept apps stop costing points and stay remembered. Nothing is closed unless you tick a dedicated overlay helper. Discord, Steam, launchers, browsers, and other user apps are never closed.</p>
         </div>
       </div>
       <div className="mt-3 space-y-2">
         {overlays.map((overlay) => (
-          <div key={overlay.processName} className="flex flex-col gap-1 rounded-lg border p-3 text-sm md:flex-row md:items-start md:justify-between" style={{ borderColor: "var(--card-border)" }}>
+          <div key={overlay.processName} className="flex flex-col gap-2 rounded-2xl border p-4 md:flex-row md:items-start md:justify-between" style={{ borderColor: "var(--card-border)" }}>
             <div>
               {overlay.canClose ? (
                 <label className="flex items-start gap-2">
@@ -152,7 +152,7 @@ export function OverlayPanel({
                 </p>
               )}
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-xs">
+            <label className="flex shrink-0 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={!!overlay.kept}

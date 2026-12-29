@@ -5,6 +5,9 @@ export function SpeedGauge({ value, label, size = 168, rev = false }: { value: n
   const reduced = prefersReducedMotion();
   const clamped = Math.max(0, Math.min(100, value));
   const angle = -120 + (clamped / 100) * 240;
+  const needleRad = ((angle - 90) * Math.PI) / 180;
+  const needleX = 60 + Math.cos(needleRad) * 32;
+  const needleY = 60 + Math.sin(needleRad) * 32;
   const ticks = Array.from({ length: 13 }, (_, i) => i);
   return (
     <div className={"speed-gauge" + (rev ? " speed-gauge-rev" : "")} style={{ width: size }}>
@@ -29,15 +32,12 @@ export function SpeedGauge({ value, label, size = 168, rev = false }: { value: n
         <motion.line
           x1="60"
           y1="60"
-          x2="60"
-          y2="24"
           stroke="var(--text)"
           strokeWidth="3"
           strokeLinecap="round"
           initial={false}
-          animate={{ rotate: angle }}
+          animate={{ x2: needleX, y2: needleY }}
           transition={{ type: reduced ? "tween" : "spring", stiffness: 120, damping: 16 }}
-          style={{ originX: "60px", originY: "60px" }}
         />
         <circle cx="60" cy="60" r="5" fill="var(--accent)" />
       </svg>

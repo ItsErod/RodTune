@@ -17,11 +17,11 @@ export function isGuideBrand(value: string): boolean {
 }
 
 export function guideLink(topic: string, brand: string): string {
-  return `https://rodtune.erod.dev/g/${topic}?brand=${brand}`;
+  return `https://fpstune.erod.dev/g/${topic}?brand=${brand}`;
 }
 
 export function guideMessage(topic: string, brand: string): string {
-  return `RodTune BIOS steps for ${topic} on ${brand}: ${guideLink(topic, brand)}`;
+  return `FPSTune BIOS steps for ${topic} on ${brand}: ${guideLink(topic, brand)}`;
 }
 
 export function rateLimitGuideDm(historyKey: string, now = Date.now()): boolean {

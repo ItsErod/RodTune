@@ -14,6 +14,9 @@ node_modules/
 web/dist/
 web/node_modules/
 
+## Rust
+helper-rs/target/
+
 ## App output
 RodTune-Helper.exe
 RodTune-web.zip

@@ -18,6 +18,26 @@ export type FixKind =
   | "StopBackgroundHogs"
   | "RaiseTdrDelay"
   | "DisableFastStartup"
+  | "RepairWindowsSearch"
+  | "RebuildSearchIndex"
+  | "EnableNvidiaMaxPerformance"
+  | "EnableNvidiaLowLatency"
+  | "SetNvidiaShaderCacheUnlimited"
+  | "EnableAmdAntiLag"
+  | "DisableFullscreenOptimizations"
+  | "DisableMpo"
+  | "EnableTimerResolutionRequests"
+  | "SetVisualEffectsPerformance"
+  | "DisableGameBarCapture"
+  | "RepairStartMenu"
+  | "RepairTaskbar"
+  | "EnableNetworkAdapter"
+  | "FlushDns"
+  | "ResetNetworkStack"
+  | "RepairAudio"
+  | "SyncClock"
+  | "RepairSystemFiles"
+  | "RestartPendingUpdate"
   | number;
 
 export interface MonitorInfo {
@@ -51,6 +71,13 @@ export interface Finding {
   requiresReboot: boolean;
   category: string;
   biosOnly?: boolean;
+  fpsImpact?: string;
+  plainTitle?: string;
+  plainSummary?: string;
+  jargonHint?: string;
+  section?: string;
+  recommended?: boolean;
+  guideSteps?: string[];
 }
 
 export interface GuideCard {
@@ -143,6 +170,34 @@ export interface ScanReport {
   healthGrade: string;
   appliedFixes: string[];
   startupKeepIds?: string[];
+  audit?: HealthAudit;
+}
+
+export interface HealthAudit {
+  summary: string;
+  problemCount: number;
+  okCount: number;
+  problems: Finding[];
+  passed: Finding[];
+}
+
+export interface HelperCommand {
+  id: string;
+  title: string;
+  plain: string;
+  jargonHint?: string;
+  needsAdmin: boolean;
+  section: string;
+  confirm?: string;
+}
+
+export interface JobStatus {
+  running: boolean;
+  kind: string;
+  id: string;
+  percent: number;
+  message: string;
+  result?: { success: boolean; message: string };
 }
 
 export interface DetectedGame {
@@ -157,6 +212,7 @@ export interface GameTip {
   gameId: string;
   gameName: string;
   tips: string[];
+  settings?: string[];
 }
 
 export interface OverlayProcess {
@@ -211,6 +267,7 @@ export interface HelperIdentity {
   nameSource: string;
   savedName?: string | null;
   discordUserId?: string | null;
+  theme?: string | null;
 }
 
 export interface SiteConfig {

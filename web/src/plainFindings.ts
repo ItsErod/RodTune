@@ -9,8 +9,8 @@ export type FindingGroup = "quick" | "bios" | "info" | "good";
 export const GROUP_ORDER: FindingGroup[] = ["quick", "bios", "info", "good"];
 
 export const GROUP_TEXT: Record<FindingGroup, { title: string; blurb: string }> = {
-  quick: { title: "Quick fixes", blurb: "RodTune can change these for you. Each one is backed up, so Undo can put it back." },
-  bios: { title: "Needs BIOS", blurb: "These are switched on in BIOS, the setup screen before Windows starts. RodTune shows the steps for your motherboard." },
+  quick: { title: "Quick fixes", blurb: "FPSTune can change these for you. Each one is backed up, so Undo can put it back." },
+  bios: { title: "Needs BIOS", blurb: "These are switched on in BIOS, the setup screen before Windows starts. FPSTune shows the steps for your motherboard." },
   info: { title: "Just so you know", blurb: "Worth a look, but not a one-click fix." },
   good: { title: "Already good", blurb: "These checks passed." }
 };
@@ -31,7 +31,7 @@ const COPY: Record<string, Copy> = {
   "stop-hogs": { title: "Overlay helper apps are running", summary: "Small helper processes for overlays can run in the background. Discord, Steam, and other apps you use are never closed." },
   "windows-search": { title: "Windows Search may be broken", summary: "Search looks like it could open blank or do nothing. Repair Windows Search can fix the common causes." },
   "windows-search-ok": { title: "Windows Search", summary: "Search looks normal. If it still opens blank or does nothing, you can repair it here." },
-  "vbs": { title: "Memory Integrity is on", summary: "This Windows security feature can cost a few percent FPS on some CPUs. RodTune leaves it on." },
+  "vbs": { title: "Memory Integrity is on", summary: "This Windows security feature can cost a few percent FPS on some CPUs. FPSTune leaves it on." },
   "game-mode": { title: "Game Mode is off", summary: "Game Mode tells Windows to give your game priority." },
   "gpu-driver": { title: "Graphics driver may be out of date", summary: "Newer drivers often fix stutter and crashes in recent games." },
   "uptime": { title: "Your PC has not fully restarted in a while", summary: "Fast Startup means Shut down does not fully restart Windows. A full restart can clear slowdowns." },

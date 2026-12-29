@@ -100,6 +100,13 @@ export function saveHelperName(target: HelperTarget, displayName: string) {
   });
 }
 
+export function saveHelperTheme(target: HelperTarget, theme: string) {
+  return helperFetch<{ ok: boolean; theme?: string | null }>(target, "/api/identity", {
+    method: "POST",
+    body: JSON.stringify({ theme })
+  });
+}
+
 export function applyFix(target: HelperTarget, fix: string, startupIds: string[] = [], createRestorePoint = false) {
   return helperFetch<{ success: boolean; message: string; requiresReboot?: boolean }>(target, "/api/fix", {
     method: "POST",
@@ -200,6 +207,21 @@ export function checkGpuDriver(target: HelperTarget) {
   return helperFetch<{ installed: string; vendor: string; page: string; message: string }>(target, "/api/driver-check");
 }
 
+export function listCommands(target: HelperTarget) {
+  return helperFetch<import("./types").HelperCommand[]>(target, "/api/commands");
+}
+
+export function runCommand(target: HelperTarget, id: string) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/command", {
+    method: "POST",
+    body: JSON.stringify({ id })
+  });
+}
+
+export function jobStatus(target: HelperTarget) {
+  return helperFetch<import("./types").JobStatus>(target, "/api/job");
+}
+
 export function cleanupHelper(target: HelperTarget, deleteBackups: boolean) {
   return helperFetch<{ ok: boolean }>(target, "/api/cleanup", {
     method: "POST",
@@ -218,7 +240,7 @@ export async function loadConfig(): Promise<SiteConfig> {
       return {
         autoSendReport: loaded.autoSendReport,
         reportEndpoint: loaded.reportEndpoint || "/api/report",
-        helperDownloadUrl: loaded.helperDownloadUrl || "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+        helperDownloadUrl: loaded.helperDownloadUrl || "https://github.com/ItsErod/RodTune/releases/latest/download/FPSTune.exe",
         discordClientId: loaded.discordClientId,
         historyEndpoint: loaded.historyEndpoint || "/api/history",
         adminEndpoint: loaded.adminEndpoint || "/api/admin",
@@ -231,7 +253,7 @@ export async function loadConfig(): Promise<SiteConfig> {
   return {
     autoSendReport: true,
     reportEndpoint: "/api/report",
-    helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+    helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/FPSTune.exe",
     discordClientId: "1585326949662859286",
     historyEndpoint: "/api/history",
     adminEndpoint: "/api/admin",

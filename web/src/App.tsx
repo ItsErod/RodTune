@@ -1,204 +1,175 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   applyAll,
   applyFix,
-  checkGpuDriver,
   checkHelperUpdate,
-  closeOverlayHelpers,
   cleanupHelper,
-  listCrashDumps,
-  openHelperTarget,
-  repairWindowsFiles,
-  restartIntoBios,
-  sendGuideDm,
-  startMemoryDiagnostic,
-  deleteHistory,
-  listBackups,
-  listHistory,
+  closeOverlayHelpers,
   findHelperPort,
+  jobStatus,
+  listBackups,
+  listCommands,
+  listHistory,
   loadConfig,
   loadIdentity,
   pairWithCode,
   pingHelper,
+  runCommand,
   saveHelperName,
+  saveHelperTheme,
   saveHistoryScan,
-  scanPc,
   saveOverlayKeep,
+  scanPc,
   sendReport,
   toggleStartup,
   undoBackup,
   undoStartupApply,
   type HelperTarget
 } from "./api";
-import { diffBaseline, loadBaseline, resetBaseline, saveBaseline, stillNeedsBios, type BaselineSnapshot } from "./baseline";
+import { BackgroundFx } from "./BackgroundFx";
+import { BiosModal } from "./BiosModal";
+import { DOWNLOAD_URL, PRODUCT_NAME } from "./brand";
+import { Intro, introSeen } from "./Intro";
+import { SpeedGauge } from "./SpeedGauge";
+import { friendlySummary, friendlyTitle, impactLabel, jargonLine, scoreWord } from "./copy";
 import { demoHistory, demoReport } from "./demo";
 import {
-  clearLocalHistory,
   loadLocalHistory,
-  loadPendingHistory,
   loadRememberedName,
   loadStoredHistoryKey,
   localScanFromPayload,
   mergeHistory,
   rememberName,
   saveHistoryKey,
-  saveLocalHistory,
-  savePendingHistory
+  saveLocalHistory
 } from "./history";
 import { HistoryPanel } from "./HistoryPanel";
-import { ramSpeedText } from "./ramSpeed";
-import { CountUp, ScanProgressBar, type ScanProgressState } from "./ScanMotion";
-import { GROUP_ORDER, GROUP_TEXT, groupFindings, isBiosFinding, hasDetails, plainSummary, plainTitle, summaryHeadline, topThings } from "./plainFindings";
-import { actionsForFinding, type CardAction } from "./cardActions";
-import { jumpTo, linksForFinding } from "./links";
-import { OverlayPanel, StartupPanel } from "./StartupPanel";
-import { BiosModal } from "./BiosModal";
 import {
   HELPER_MISSING_STATUS,
   HELPER_MISSING_TITLE,
   HELPER_POLL_MS,
   HELPER_READY_STATUS,
-  HELPER_REPAIR_STATUS,
   chooseReconnect,
   clearHelperSession,
-  displayStatus,
   friendlyHelperStatus,
-  isNetworkFailure,
-  isUnauthorized,
   loadHelperSession,
   saveHelperSession
 } from "./helperConnection";
-import { formatBytes } from "./privacy";
-import { buildReportPayload, fixName, payloadMarkdown, severityLabel, severityRank } from "./report";
-import type { BackupItem, Finding, GuideCard, HistoryScan, ReportPayload, ScanReport, SiteConfig } from "./types";
+import { ramSpeedText } from "./ramSpeed";
+import { buildReportPayload, fixName, severityRank } from "./report";
+import { prefersReducedMotion } from "./scanProgress";
+import { ScoreRing } from "./ScoreRing";
+import { OverlayPanel, StartupPanel } from "./StartupPanel";
+import { applyTheme, loadTheme, saveTheme, THEMES, type ThemeId } from "./theme";
+import type { BackupItem, Finding, HelperCommand, HistoryScan, ScanReport, SiteConfig } from "./types";
 
 const defaultConfig: SiteConfig = {
   autoSendReport: true,
   reportEndpoint: "/api/report",
-  helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+  helperDownloadUrl: DOWNLOAD_URL,
   discordClientId: "1585326949662859286",
   historyEndpoint: "/api/history",
-  adminEndpoint: "/api/admin"
+  adminEndpoint: "/api/admin",
+  latestHelperVersion: "2.0.0"
 };
 
-const spring = { type: "spring", stiffness: 420, damping: 34 } as const;
+type View = "dashboard" | "health" | "games" | "history" | "settings";
+type Stage = "idle" | "scan" | "success";
+
+const SCAN_STEPS = [
+  "Checking your graphics card",
+  "Checking Windows game settings",
+  "Looking for background apps slowing games",
+  "Finding your installed games",
+  "Checking your PC's health"
+];
 
 export default function App() {
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
   const [config, setConfig] = useState<SiteConfig>(defaultConfig);
-  const [configReady, setConfigReady] = useState(false);
-  const [displayName, setDisplayName] = useState("");
-  const [nameSource, setNameSource] = useState("");
+  const [view, setView] = useState<View>("dashboard");
+  const [stage, setStage] = useState<Stage>("idle");
+  const [scanPercent, setScanPercent] = useState(0);
+  const [scanStep, setScanStep] = useState(0);
   const [demoMode, setDemoMode] = useState(false);
-  const [view, setView] = useState<"dashboard" | "history">("dashboard");
-  const [historyKey, setHistoryKey] = useState<string | null>(null);
-  const [historyScans, setHistoryScans] = useState<HistoryScan[]>([]);
-  const [undoneFixes, setUndoneFixes] = useState<string[]>([]);
-  const [autoSend, setAutoSend] = useState(false);
-  const [pairingCode, setPairingCode] = useState("");
-  const [port, setPort] = useState(47821);
   const [target, setTarget] = useState<HelperTarget | null>(null);
   const [report, setReport] = useState<ScanReport | null>(null);
-  const [status, setStatus] = useState("Download the helper, or open this page from RodTune-Helper.exe to pair automatically.");
+  const [status, setStatus] = useState("Open FPSTune on this PC, or try Demo Mode.");
   const [busy, setBusy] = useState(false);
-  const [scanProgress, setScanProgress] = useState<ScanProgressState>(null);
-  const [fixStates, setFixStates] = useState<Record<string, "working" | "done">>({});
-  const [previewOpen, setPreviewOpen] = useState(false);
-  const [tipsOpen, setTipsOpen] = useState(false);
-  const [biosTopic, setBiosTopic] = useState<string | null>(null);
-  const [biosBrand, setBiosBrand] = useState("generic");
-  const [discordUserId, setDiscordUserId] = useState("");
-  const [closeOverlays, setCloseOverlays] = useState<string[]>([]);
-  const [backups, setBackups] = useState<BackupItem[]>([]);
-  const [deleteBackups, setDeleteBackups] = useState(false);
-  const [copyFallback, setCopyFallback] = useState(false);
-  const [restorePoint, setRestorePoint] = useState(false);
-  const [baseline, setBaseline] = useState<BaselineSnapshot | null>(null);
-  const [diffLines, setDiffLines] = useState<string[]>([]);
-  const [biosLeft, setBiosLeft] = useState<string[]>([]);
-  const [vendorTabs, setVendorTabs] = useState<Record<string, string>>({});
+  const [displayName, setDisplayName] = useState("");
+  const [nameSource, setNameSource] = useState("");
+  const [historyKey, setHistoryKey] = useState<string | null>(null);
+  const [historyScans, setHistoryScans] = useState<HistoryScan[]>([]);
+  const [pairingCode, setPairingCode] = useState("");
+  const [port, setPort] = useState(47821);
   const [helperReachable, setHelperReachable] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [commands, setCommands] = useState<HelperCommand[]>([]);
+  const [backups, setBackups] = useState<BackupItem[]>([]);
+  const [jobMessage, setJobMessage] = useState("");
+  const [beforeScore, setBeforeScore] = useState<number | null>(null);
+  const [biosTopic, setBiosTopic] = useState<string | null>(null);
+  const [autoSend, setAutoSend] = useState(true);
+  const [showIntro, setShowIntro] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("intro") === "1" || (!introSeen() && params.get("skipIntro") !== "1");
+  });
+  const [overlayClose, setOverlayClose] = useState<string[]>([]);
   const urlTokenRef = useRef<string | null>(null);
-  const rejectedTokensRef = useRef(new Set<string>());
-  const connectLockRef = useRef(false);
-  const autoSendRef = useRef(autoSend);
-  const configRef = useRef(config);
-  const connectRef = useRef<(next: HelperTarget, scanAfter: boolean, send?: boolean, activeConfig?: SiteConfig) => Promise<void>>(async () => {});
+  const connectLock = useRef(false);
 
   useEffect(() => {
-    autoSendRef.current = autoSend;
-    configRef.current = config;
-  }, [autoSend, config]);
-
-  const payload = useMemo(
-    () => (report ? buildReportPayload(report, displayName, report.appliedFixes.length ? "updated" : "scan", diffLines) : null),
-    [report, displayName, diffLines]
-  );
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const loaded = await loadConfig();
-      if (cancelled) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("demo") === "1") startDemo();
+    void loadConfig().then((loaded) => {
       setConfig(loaded);
       setAutoSend(loaded.autoSendReport);
-      setConfigReady(true);
-      setBaseline(loadBaseline());
-      const stored = loadBaseline();
-      if (stored?.displayName) setDisplayName(stored.displayName);
-      const storedKey = loadStoredHistoryKey();
-      if (storedKey) {
-        setHistoryKey(storedKey);
-        const remembered = loadRememberedName(storedKey);
-        if (remembered) {
-          setDisplayName(remembered);
-          setNameSource("Saved on this PC");
-        }
-        void refreshHistory(storedKey, loaded.historyEndpoint || "/api/history");
-      }
-
-      const params = new URLSearchParams(window.location.search);
-      const urlPort = Number(params.get("port") || "47821");
-      const urlToken = params.get("token");
-      setPort(urlPort);
-      urlTokenRef.current = urlToken;
-      if (urlToken) {
-        saveHelperSession(window.sessionStorage, { port: urlPort, token: urlToken });
-        await connectRef.current({ port: urlPort, token: urlToken }, true, loaded.autoSendReport, loaded);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    });
+    const storedKey = loadStoredHistoryKey();
+    if (storedKey) {
+      setHistoryKey(storedKey);
+      const remembered = loadRememberedName(storedKey);
+      if (remembered) setDisplayName(remembered);
+    }
+    const urlPort = Number(params.get("port") || "47821");
+    const urlToken = params.get("token");
+    setPort(urlPort);
+    urlTokenRef.current = urlToken;
+    if (urlToken) {
+      saveHelperSession(window.sessionStorage, { port: urlPort, token: urlToken });
+      void connect({ port: urlPort, token: urlToken }, true);
+    }
   }, []);
 
   useEffect(() => {
     if (demoMode || target) return;
     let cancelled = false;
-
     async function poll() {
       const found = await findHelperPort(port);
       if (cancelled) return;
       if (!found) {
         setHelperReachable(false);
-        setStatus((current) => (current === HELPER_REPAIR_STATUS ? current : HELPER_MISSING_STATUS));
+        setStatus(HELPER_MISSING_STATUS);
         return;
       }
-
       setPort(found);
       setHelperReachable(true);
       const stored = loadHelperSession(window.sessionStorage);
       const token = urlTokenRef.current || stored?.token || null;
-      const choice = chooseReconnect(found, token, rejectedTokensRef.current);
+      const choice = chooseReconnect(found, token);
       if (choice === "pair") {
-        setStatus((current) => (current === HELPER_REPAIR_STATUS ? current : HELPER_READY_STATUS));
+        setStatus(HELPER_READY_STATUS);
         return;
       }
-      if (choice === "connect" && token && !connectLockRef.current) {
-        await connectRef.current({ port: found, token }, true, autoSendRef.current, configRef.current);
+      if (choice === "connect" && token && !connectLock.current) {
+        await connect({ port: found, token }, true);
       }
     }
-
     void poll();
     const timer = window.setInterval(() => void poll(), HELPER_POLL_MS);
     return () => {
@@ -207,168 +178,238 @@ export default function App() {
     };
   }, [demoMode, target, port]);
 
-  function loseHelper(error: unknown) {
-    setTarget(null);
-    setReport(null);
-    setHelperReachable(false);
-    if (isUnauthorized(error)) {
-      const current = urlTokenRef.current || loadHelperSession(window.sessionStorage)?.token;
-      if (current) rejectedTokensRef.current.add(current);
-      urlTokenRef.current = null;
-      clearHelperSession(window.sessionStorage);
-      setStatus(HELPER_REPAIR_STATUS);
-      void findHelperPort(port).then((found) => {
-        if (found) {
-          setPort(found);
-          setHelperReachable(true);
-        }
-      });
-      return;
-    }
-    setStatus(HELPER_MISSING_STATUS);
-  }
+  const boosts = useMemo(() => {
+    if (!report) return [];
+    return report.findings
+      .filter((finding) => severityRank(finding.severity) > 0 && finding.section !== "audit" && finding.category !== "Audit")
+      .sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+  }, [report]);
 
-  function helperActionFailed(error: unknown, fallback: string) {
-    if (isUnauthorized(error) || isNetworkFailure(error)) {
-      loseHelper(error);
-      return;
-    }
-    setStatus(friendlyHelperStatus(error, fallback));
-  }
-
-  async function connect(next: HelperTarget, scanAfter: boolean, send = autoSend, activeConfig = config) {
-    if (connectLockRef.current) return;
-    connectLockRef.current = true;
+  async function connect(next: HelperTarget, scanAfter: boolean) {
+    if (connectLock.current) return;
+    connectLock.current = true;
     setBusy(true);
-    if (scanAfter) setScanProgress("running");
     try {
-      const alive = await pingHelper(next.port);
-      if (!alive) {
-        loseHelper(new Error(HELPER_MISSING_STATUS));
+      if (!(await pingHelper(next.port))) {
+        setStatus(HELPER_MISSING_STATUS);
         return;
       }
-      setHelperReachable(true);
       setTarget(next);
       setDemoMode(false);
       saveHelperSession(window.sessionStorage, next);
       try {
         const update = await checkHelperUpdate(next);
-        if (update.state === "available" || update.state === "restarting") {
-          setStatus(update.message || `Updating helper to v${update.latestVersion || activeConfig.latestHelperVersion || ""}`);
-        } else if (update.state === "current") {
-          setStatus("Helper is up to date.");
-        } else if (update.state === "failed") {
-          setStatus(update.message);
-        }
-      } catch (error) {
-        if (isUnauthorized(error) || isNetworkFailure(error)) {
-          loseHelper(error);
-          return;
-        }
+        if (update.message) setStatus(update.message);
+      } catch {
+        // Update check is optional.
       }
-      const identity = await hydrateIdentity(next, activeConfig);
-      setStatus("Connected to the local helper.");
-      if (scanAfter) await runScan(next, send, identity.name, identity.key);
+      const identity = await loadIdentity(next, config.discordClientId);
+      saveHistoryKey(identity.historyKey);
+      setHistoryKey(identity.historyKey);
+      const name = identity.savedName || loadRememberedName(identity.historyKey) || identity.detectedName;
+      setDisplayName(name);
+      setNameSource(identity.savedName ? "Saved on this PC" : identity.nameSource);
+      rememberName(identity.historyKey, name);
+      if (identity.theme === "neon" || identity.theme === "minimal" || identity.theme === "glass" || identity.theme === "retro" || identity.theme === "bold") {
+        setTheme(identity.theme);
+        saveTheme(identity.theme);
+      }
+      try {
+        setCommands(await listCommands(next));
+        setBackups(await listBackups(next));
+      } catch {
+        setCommands([]);
+      }
+      if (scanAfter) await runScan(next, name, identity.historyKey);
     } catch (error) {
-      if (isUnauthorized(error) || isNetworkFailure(error)) {
-        loseHelper(error);
-      } else {
-        setStatus(friendlyHelperStatus(error, "Could not connect."));
-      }
+      setStatus(friendlyHelperStatus(error, "Could not connect."));
     } finally {
-      connectLockRef.current = false;
+      connectLock.current = false;
       setBusy(false);
-      if (scanAfter) setScanProgress(null);
     }
   }
 
-  useEffect(() => {
-    connectRef.current = connect;
-  });
-
-  function applyBaseline(next: ScanReport) {
-    const existing = loadBaseline();
-    if (!existing) {
-      setBaseline(saveBaseline(next, displayName));
-      setDiffLines([]);
-      setBiosLeft(stillNeedsBios(next));
-      return;
-    }
-    setBaseline(existing);
-    setDiffLines(diffBaseline(existing, next));
-    setBiosLeft(stillNeedsBios(next));
-  }
-
-  async function runScan(active = target, send = autoSend, name = displayName, key = historyKey) {
-    if (demoMode || !active) {
-      setBusy(true);
-      setScanProgress("running");
-      await new Promise((resolve) => setTimeout(resolve, 4200));
-      const next = structuredClone(demoReport);
-      setScanProgress("finishing");
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      setScanProgress(null);
-      setBusy(false);
-      setReport(next);
-      applyBaseline(next);
-      setHistoryScans(structuredClone(demoHistory));
-      setStatus("Demo Mode is showing a sample gaming PC. Auto-send stays off for sample data.");
-      return;
-    }
-
+  async function runScan(active = target, name = displayName, key = historyKey) {
     setBusy(true);
-    setScanProgress("running");
-    setStatus("Scanning hardware, Windows gaming settings, and caches...");
+    setStage("scan");
+    setScanPercent(8);
+    setScanStep(0);
+    const reduced = prefersReducedMotion();
+    const started = Date.now();
+    const tick = window.setInterval(() => {
+      const elapsed = Date.now() - started;
+      setScanPercent(Math.min(92, 8 + elapsed / 70));
+      setScanStep(Math.min(SCAN_STEPS.length - 1, Math.floor(elapsed / 900)));
+    }, reduced ? 400 : 80);
     try {
-      const next = await scanPc(active);
-      setScanProgress("finishing");
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      const next = demoMode || !active ? structuredClone(demoReport) : await scanPc(active);
+      if (demoMode || !active) await wait(reduced ? 200 : 1800);
+      window.clearInterval(tick);
+      setScanPercent(100);
+      setScanStep(SCAN_STEPS.length - 1);
+      await wait(reduced ? 50 : 350);
       setReport(next);
-      setCloseOverlays([]);
-      setTipsOpen((next.gameTips?.length ?? 0) > 0);
-      setBackups(await listBackups(active));
-      applyBaseline(next);
-      await persistScan(next, name, key, undoneFixes);
-      setStatus(`Scan finished. Health ${next.healthScore}/100 (${next.healthGrade}).`);
-      if (send && configReady) {
-        const resolved = name.trim() || (await ensureReportName(next));
-        await submitReport(next, "scan", resolved);
+      setStage("idle");
+      setStatus("Scan finished. Here is what we can do.");
+      if (key) await persistScan(next, name, key);
+      if (active && !demoMode) {
+        setBackups(await listBackups(active));
+        if (autoSend) await submitReport(next, name);
       }
     } catch (error) {
-      if (isUnauthorized(error) || isNetworkFailure(error)) {
-        loseHelper(error);
-      } else {
-        setStatus(friendlyHelperStatus(error, "Scan failed."));
-      }
+      window.clearInterval(tick);
+      setStage("idle");
+      setStatus(friendlyHelperStatus(error, "Scan failed."));
     } finally {
       setBusy(false);
-      setScanProgress(null);
     }
   }
 
-  async function ensureReportName(current: ScanReport) {
-    if (displayName.trim()) return displayName.trim();
-    const typed = window.prompt("Add your name or Discord handle before sending the report. Leave blank to use the detected name.");
-    const chosen = (typed || current.pcName || "this PC").trim();
-    await applyChosenName(chosen, "Edited");
-    return chosen;
+  async function persistScan(current: ScanReport, name: string, key: string) {
+    const payload = buildReportPayload(current, name || current.pcName || "this PC", current.appliedFixes.length ? "updated" : "scan");
+    const local = mergeHistory([localScanFromPayload(payload)], loadLocalHistory(key));
+    saveLocalHistory(key, local);
+    setHistoryScans(local);
+    try {
+      await saveHistoryScan(config.historyEndpoint || "/api/history", key, payload);
+      const remote = await listHistory(config.historyEndpoint || "/api/history", key);
+      setHistoryScans(mergeHistory(remote.scans ?? [], local));
+    } catch {
+      // Local history still works offline.
+    }
   }
 
-  async function submitReport(current: ScanReport, kind: "scan" | "updated", name = displayName) {
-    const resolved = name.trim() || current.pcName || "this PC";
-    const body = buildReportPayload(current, resolved, kind, diffLines);
+  async function submitReport(current: ScanReport, name: string) {
     try {
-      const result = await sendReport(config.reportEndpoint, body);
-      if (result.delivered) {
-        setCopyFallback(false);
-        setStatus(result.message || "Report sent to Erod.");
-      } else {
-        setCopyFallback(true);
-        setStatus(result.message || "Webhook is not configured. Copy the report instead.");
-      }
+      await sendReport(config.reportEndpoint, buildReportPayload(current, name || "this PC", "scan"));
     } catch {
-      setCopyFallback(true);
-      setStatus("Could not reach the report endpoint. Copy the report instead.");
+      // Report sending is optional.
+    }
+  }
+
+  function startDemo() {
+    setDemoMode(true);
+    setTarget(null);
+    setReport(structuredClone(demoReport));
+    setDisplayName("Demo Friend");
+    setNameSource("Discord");
+    setHistoryScans(structuredClone(demoHistory));
+    setCommands([
+      { id: "clear-shader-cache", title: "Clear saved game graphics", plain: "Deletes leftover graphics files games rebuild later.", jargonHint: "Shader cache, saved game graphics data", needsAdmin: true, section: "fps", confirm: "Clear saved game graphics files? Games rebuild them later." },
+      { id: "flush-dns", title: "Refresh internet name lookup", plain: "Clears a stale list Windows uses to find game servers.", jargonHint: "DNS, internet name lookup", needsAdmin: false, section: "fps", confirm: "Refresh the internet name lookup list?" },
+      { id: "sfc-scannow", title: "Check Windows system files", plain: "Asks Windows to find and repair broken system files.", jargonHint: "SFC, Windows file checker", needsAdmin: true, section: "audit", confirm: "Check Windows system files now?" }
+    ]);
+    setStatus("Demo Mode is showing a sample gaming PC.");
+    setView("dashboard");
+    setStage("idle");
+  }
+
+  async function onFix(finding: Finding) {
+    if (!report) return;
+    const fix = fixName(finding.fix);
+    if (fix === "None") {
+      if (finding.biosOnly) setBiosTopic(finding.id === "rebar" ? "rebar" : "xmp");
+      return;
+    }
+    setBusy(true);
+    setBeforeScore(report.healthScore);
+    setJobMessage("Working on that change. You can undo it later.");
+    try {
+      if (demoMode) {
+        await wait(prefersReducedMotion() ? 80 : 900);
+        const next = structuredClone(report);
+        next.findings = next.findings.map((item) => item.id === finding.id ? { ...item, severity: "Good", fix: "None", plainTitle: "Done", title: "Done" } : item);
+        next.healthScore = Math.min(100, next.healthScore + 8);
+        next.appliedFixes = [...next.appliedFixes, friendlyTitle(finding)];
+        setReport(next);
+        setStage("success");
+      } else if (target) {
+        const poll = window.setInterval(() => {
+          void jobStatus(target).then((job) => setJobMessage(job.message || "Working...")).catch(() => undefined);
+        }, 400);
+        const result = await applyFix(target, fix);
+        window.clearInterval(poll);
+        setJobMessage(result.message);
+        if (result.success !== false) {
+          await runScan(target, displayName, historyKey);
+          setStage("success");
+        }
+      }
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "That change did not finish."));
+    } finally {
+      setBusy(false);
+      setJobMessage("");
+    }
+  }
+
+  async function onFixAll() {
+    if (!report) return;
+    if (!window.confirm("Apply the recommended changes? Each one is saved first, so you can undo it.")) return;
+    setBusy(true);
+    setBeforeScore(report.healthScore);
+    try {
+      if (demoMode) {
+        await wait(prefersReducedMotion() ? 80 : 1100);
+        const next = structuredClone(report);
+        next.healthScore = 89;
+        next.healthGrade = "B";
+        next.appliedFixes = ["Recommended changes applied."];
+        setReport(next);
+        setStage("success");
+      } else if (target) {
+        await applyAll(target);
+        await runScan(target, displayName, historyKey);
+        setStage("success");
+      }
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Could not apply every change."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCommand(command: HelperCommand) {
+    if (command.confirm && !window.confirm(command.confirm + " You can keep using the PC.")) return;
+    setBusy(true);
+    setJobMessage(command.plain);
+    try {
+      if (demoMode) {
+        await wait(prefersReducedMotion() ? 80 : 1000);
+        setStatus(command.title + " finished in Demo Mode.");
+        setStage("success");
+        setBeforeScore(report?.healthScore ?? 72);
+      } else if (target) {
+        const result = await runCommand(target, command.id);
+        setStatus(result.message);
+        setStage("success");
+        setBeforeScore(report?.healthScore ?? null);
+      }
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "That action did not finish."));
+    } finally {
+      setBusy(false);
+      setJobMessage("");
+    }
+  }
+
+  async function onUndo() {
+    if (demoMode) {
+      setReport(structuredClone(demoReport));
+      setStage("idle");
+      setStatus("Demo changes were put back.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await undoBackup(target);
+      setStatus(result.message);
+      await runScan(target, displayName, historyKey);
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Undo did not finish."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -376,221 +417,34 @@ export default function App() {
     setBusy(true);
     try {
       const paired = await pairWithCode(port, pairingCode);
-      if (paired.historyKey) {
-        saveHistoryKey(paired.historyKey);
-        setHistoryKey(paired.historyKey);
-      }
-      saveHelperSession(window.sessionStorage, paired);
-      urlTokenRef.current = paired.token;
-      rejectedTokensRef.current.delete(paired.token);
       await connect(paired, true);
     } catch (error) {
-      setStatus(friendlyHelperStatus(error, "Pairing failed."));
+      setStatus(friendlyHelperStatus(error, "That code did not match."));
       setBusy(false);
     }
   }
 
-  function startDemo() {
-    setDemoMode(true);
-    setTarget(null);
-    const next = structuredClone(demoReport);
-    setReport(next);
-    setDisplayName("Demo Friend");
-    setNameSource("Discord");
-    setHistoryScans(structuredClone(demoHistory));
-    setCloseOverlays([]);
-    setTipsOpen(true);
-    setView("dashboard");
-    applyBaseline(next);
-    setStatus("Demo Mode is on. This sample PC is not your hardware. Auto-send stays off for sample data.");
-  }
-
-  async function runCardAction(action: CardAction) {
-    if (action.kind === "guide") {
-      jumpTo(action.href, () => setTipsOpen(true));
-      return;
-    }
-    if (action.kind === "bios") {
-      setBiosBrand(report?.biosVendor || "generic");
-      setBiosTopic(action.topic);
-      return;
-    }
-    if (action.kind === "fix") {
-      if (action.confirm && !window.confirm(action.confirm)) return;
-      await onFix(action.fix);
-      return;
-    }
-    if (demoMode) {
-      setStatus("Demo Mode does not open Windows settings or run repair tools.");
-      return;
-    }
-    if (!target) return;
-    setBusy(true);
-    try {
-      if (action.kind === "open") {
-        const result = await openHelperTarget(target, action.target);
-        setStatus(result.message);
-      } else if (action.kind === "driver") {
-        const result = await checkGpuDriver(target);
-        setStatus(result.message);
-        await openHelperTarget(target, result.page);
-      } else if (action.kind === "dumps") {
-        const result = await listCrashDumps(target);
-        const dumps = result.dumps.map((dump) => `${dump.name} (${formatStamp(dump.writtenUtc)})`).join(", ") || "none";
-        setStatus(`Minidumps: ${dumps}. BugCheck events: ${result.bugChecks.join(" | ") || "none"}.`);
-      } else if (action.kind === "memory") {
-        if (!window.confirm(action.confirm)) return;
-        const result = await startMemoryDiagnostic(target);
-        setStatus(result.message);
-      } else if (action.kind === "repair") {
-        if (!window.confirm(action.confirm)) return;
-        setStatus("Repairing Windows files. This can take several minutes...");
-        const result = await repairWindowsFiles(target);
-        setStatus(result.message);
-      }
-    } catch (error) {
-      helperActionFailed(error, "That action failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onFix(fix: string) {
-    if (!report) return;
-    setBusy(true);
-    setFixStates((prev) => ({ ...prev, [fix]: "working" }));
-    let ok = false;
-    try {
-      if (demoMode) {
-        const next = applyDemoFix(report, fix, []);
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        window.setTimeout(() => {
-          setReport(next);
-          applyBaseline(next);
-        }, 1200);
-        setStatus("Demo fix applied. Use Send Report if you want to share the new result.");
-        ok = true;
-      } else if (target) {
-        const result = await applyFix(target, fix, [], restorePoint);
-        setStatus(result.message);
-        ok = result.success !== false;
-        // Keep the button on screen long enough to show the check before the rescan replaces the card.
-        if (ok) await new Promise((resolve) => setTimeout(resolve, 1100));
-        await runScan(target, false);
-      }
-    } catch (error) {
-      helperActionFailed(error, "Fix failed.");
-    } finally {
-      setBusy(false);
-      setFixStates((prev) => {
-        const next = { ...prev };
-        if (ok) next[fix] = "done"; else delete next[fix];
-        return next;
-      });
-      if (ok) {
-        window.setTimeout(() => setFixStates((prev) => {
-          const next = { ...prev };
-          if (next[fix] === "done") delete next[fix];
-          return next;
-        }), 1800);
-      }
-    }
-  }
-
-  async function onFixAll() {
-    if (!report) return;
-    if (!window.confirm("Apply every quick fix RodTune found? Each change is backed up, and Undo last change can put it back.")) return;
-    setBusy(true);
-    try {
-      if (demoMode) {
-        let next = report;
-        for (const finding of report.findings) {
-          const name = fixName(finding.fix);
-          if (name !== "None" && name !== "DisableStartupApps") next = applyDemoFix(next, name, []);
-        }
-        setReport(next);
-        applyBaseline(next);
-        setStatus("Demo safe fixes applied.");
-      } else if (target) {
-        await applyAll(target, restorePoint);
-        await runScan(target, false);
-      }
-    } catch (error) {
-      helperActionFailed(error, "Fix All failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onUndo(backupId?: string) {
+  async function onStartupToggle(ids: string[], enabled: boolean) {
     if (demoMode && report) {
-      setReport(structuredClone(demoReport));
-      setStatus("Demo Mode restored the sample scan.");
-      return;
-    }
-    if (!target) return;
-    setBusy(true);
-    try {
-      const result = await undoBackup(target, backupId);
-      setUndoneFixes((current) => [...current, result.message]);
-      setStatus(result.message);
-      await runScan(target, false);
-    } catch (error) {
-      helperActionFailed(error, "Undo failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleStartupGroup(ids: string[], enabled: boolean): Promise<{ ok: boolean; message?: string }> {
-    if (!report) return { ok: false, message: "Run a scan first." };
-    const idSet = new Set(ids);
-    if (demoMode) {
-      setReport({ ...report, startupApps: report.startupApps.map((app) => idSet.has(app.id) ? { ...app, enabled } : app) });
+      setReport({
+        ...report,
+        startupApps: report.startupApps.map((app) => ids.includes(app.id) ? { ...app, enabled } : app)
+      });
       return { ok: true };
     }
-    if (!target) return { ok: false, message: "RodTune Helper is not connected." };
-    let failure = "";
+    if (!target) return { ok: false, message: "Connect FPSTune first." };
     for (const id of ids) {
-      try {
-        const result = await toggleStartup(target, id, enabled);
-        if (!result.success) failure = result.message || "Windows did not keep the change.";
-      } catch (error) {
-        failure = error instanceof Error ? error.message : "Could not change that startup app.";
-      }
+      const result = await toggleStartup(target, id, enabled);
+      if (!result.success) return { ok: false, message: result.message };
     }
-    try {
-      const next = await scanPc(target);
-      setReport(next);
-    } catch {
-      // Keep showing the last report if the refresh fails.
-    }
-    return failure ? { ok: false, message: failure } : { ok: true };
+    await runScan(target, displayName, historyKey);
+    return { ok: true };
   }
 
-  async function changeOverlayKeep(processName: string, kept: boolean) {
-    if (!report) return;
-    const current = new Set((report.overlays ?? []).filter((o) => o.kept).map((o) => o.processName));
-    if (kept) current.add(processName); else current.delete(processName);
-    const names = [...current];
-    if (demoMode) {
-      setReport({ ...report, overlays: (report.overlays ?? []).map((o) => ({ ...o, kept: current.has(o.processName) })) });
-      return;
-    }
-    if (!target) return;
-    try {
-      await saveOverlayKeep(target, names);
-      const next = await scanPc(target);
-      setReport(next);
-    } catch (error) {
-      helperActionFailed(error, "Could not save that choice.");
-    }
-  }
-
-  async function undoStartupChoices() {
+  async function onStartupUndo() {
     if (demoMode) {
       setReport(structuredClone(demoReport));
-      setStatus("Demo startup changes undone.");
+      setStatus("Demo startup changes were put back.");
       return;
     }
     if (!target) return;
@@ -598,703 +452,355 @@ export default function App() {
     try {
       const result = await undoStartupApply(target);
       setStatus(result.message);
-      await runScan(target, false);
+      await runScan(target, displayName, historyKey);
     } catch (error) {
-      helperActionFailed(error, "Could not undo the last startup change.");
+      setStatus(friendlyHelperStatus(error, "Undo did not finish."));
     } finally {
       setBusy(false);
     }
   }
 
-  async function closeTickedOverlays() {
-    if (!report || closeOverlays.length === 0) return;
-    if (demoMode) {
-      setReport({ ...report, overlays: (report.overlays ?? []).filter((overlay) => !closeOverlays.includes(overlay.processName)) });
-      setCloseOverlays([]);
-      setStatus("Closed the ticked demo overlay helpers.");
+  async function onOverlayKeep(processName: string, kept: boolean) {
+    if (!report) return;
+    const next = {
+      ...report,
+      overlays: (report.overlays ?? []).map((overlay) => overlay.processName === processName ? { ...overlay, kept } : overlay)
+    };
+    setReport(next);
+    if (demoMode || !target) return;
+    const keepNames = (next.overlays ?? []).filter((overlay) => overlay.kept).map((overlay) => overlay.processName);
+    try {
+      await saveOverlayKeep(target, keepNames);
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Could not save that keep choice."));
+    }
+  }
+
+  async function onOverlayClose() {
+    if (demoMode && report) {
+      setReport({
+        ...report,
+        overlays: (report.overlays ?? []).filter((overlay) => !overlayClose.includes(overlay.processName) || !overlay.canClose)
+      });
+      setOverlayClose([]);
+      setStatus("Demo overlay helpers were closed.");
       return;
     }
     if (!target) return;
     setBusy(true);
     try {
-      const result = await closeOverlayHelpers(target, closeOverlays);
+      const result = await closeOverlayHelpers(target, overlayClose);
       setStatus(result.message);
-      setCloseOverlays([]);
-      await runScan(target, false);
+      setOverlayClose([]);
+      await runScan(target, displayName, historyKey);
     } catch (error) {
-      helperActionFailed(error, "Could not close those overlay helpers.");
+      setStatus(friendlyHelperStatus(error, "Could not close those helpers."));
     } finally {
       setBusy(false);
     }
   }
 
-  async function restartBios() {
-    if (!window.confirm("Restart into BIOS now? Save your work first. Windows will reboot immediately.")) return;
-    if (demoMode || !target) {
-      setStatus("Demo Mode cannot restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
-      return;
-    }
-    try {
-      const result = await restartIntoBios(target);
-      setStatus(result.message);
-    } catch (error) {
-      helperActionFailed(error, "Could not restart into BIOS. Use Shift + Restart, then Troubleshoot, Advanced options, UEFI Firmware Settings.");
-    }
-  }
-
-  async function sendBiosGuide() {
-    if (!biosTopic) return;
-    if (!historyKey || !discordUserId) {
-      setStatus("Discord DM needs Discord desktop and a paired helper. Use the QR code or link instead.");
-      return;
-    }
-    try {
-      const result = await sendGuideDm(historyKey, discordUserId, biosTopic, biosBrand);
-      setStatus(result.message || "Use the QR code or link instead.");
-    } catch {
-      setStatus("Discord DM failed. Use the QR code or link instead.");
-    }
-  }
-
-  async function onCleanup() {
-    if (demoMode) {
-      setReport(null);
-      setDemoMode(false);
-      setStatus("Demo Mode closed.");
-      return;
-    }
-    if (!target) return;
-    setBusy(true);
-    try {
-      await cleanupHelper(target, deleteBackups);
-      setTarget(null);
-      setReport(null);
-      clearHelperSession(window.sessionStorage);
-      urlTokenRef.current = null;
-      setStatus("Helper asked to shut down and remove itself. The history key stays on this PC so returning scans still match.");
-    } catch (error) {
-      if (isUnauthorized(error) || isNetworkFailure(error)) {
-        loseHelper(error);
-      } else {
-        setStatus(friendlyHelperStatus(error, "Cleanup failed."));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function refreshHistory(key: string, endpoint: string) {
-    const local = loadLocalHistory(key);
-    try {
-      await syncPending(key, endpoint);
-      const remote = await listHistory(endpoint, key);
-      const merged = mergeHistory(remote.scans ?? [], local);
-      setHistoryScans(merged);
-      saveLocalHistory(key, merged);
-    } catch {
-      setHistoryScans(local);
-    }
-  }
-
-  async function syncPending(key: string, endpoint: string) {
-    const pending = loadPendingHistory(key);
-    if (pending.length === 0) return;
-    const leftover: ReportPayload[] = [];
-    for (const payload of pending) {
-      try {
-        await saveHistoryScan(endpoint, key, payload);
-      } catch {
-        leftover.push(payload);
-      }
-    }
-    savePendingHistory(key, leftover);
-  }
-
-  async function hydrateIdentity(next: HelperTarget, activeConfig: SiteConfig) {
-    const identity = await loadIdentity(next, activeConfig.discordClientId);
-    saveHistoryKey(identity.historyKey);
-    setHistoryKey(identity.historyKey);
-    setDiscordUserId(identity.discordUserId || "");
-    const remembered = identity.savedName || loadRememberedName(identity.historyKey);
-    const name = remembered || identity.detectedName;
-    const source = remembered ? "Saved on this PC" : identity.nameSource;
-    setDisplayName(name);
-    setNameSource(source);
-    rememberName(identity.historyKey, name);
-    await refreshHistory(identity.historyKey, activeConfig.historyEndpoint || "/api/history");
-    return { key: identity.historyKey, name };
-  }
-
-  async function applyChosenName(name: string, source: string) {
-    setDisplayName(name);
-    setNameSource(source);
-    rememberName(historyKey, name);
-    if (target) {
-      try {
-        await saveHelperName(target, name);
-      } catch {
-        // Local history still keeps the chosen name.
-      }
-    }
-  }
-
-  async function persistScan(current: ScanReport, name: string, key: string | null, undone: string[]) {
-    if (!key) return;
-    const existing = loadBaseline();
-    const beforeAfter = existing ? diffBaseline(existing, current) : [];
-    const payload = { ...buildReportPayload(current, name || current.pcName || "this PC", current.appliedFixes.length ? "updated" : "scan", beforeAfter), undoneFixes: undone };
-    const local = mergeHistory([localScanFromPayload(payload)], loadLocalHistory(key));
-    saveLocalHistory(key, local);
-    setHistoryScans(local);
-    try {
-      await saveHistoryScan(config.historyEndpoint || "/api/history", key, payload);
-      await refreshHistory(key, config.historyEndpoint || "/api/history");
-    } catch {
-      savePendingHistory(key, [...loadPendingHistory(key), payload]);
-    }
-  }
-
-  async function onDeleteHistory() {
-    if (demoMode) {
-      setHistoryScans([]);
-      setStatus("Demo history cleared.");
-      return;
-    }
-    if (historyKey) {
-      try {
-        await deleteHistory(config.historyEndpoint || "/api/history", historyKey);
-      } catch {
-        // Local wipe still happens if the server is unreachable.
-      }
-      clearLocalHistory(historyKey);
-    }
-    setHistoryScans([]);
-    setStatus("History deleted from this browser and from RodTune storage for this PC key.");
+  function chooseTheme(next: ThemeId) {
+    setTheme(next);
+    saveTheme(next);
+    if (target) void saveHelperTheme(target, next).catch(() => undefined);
   }
 
   const connected = Boolean(target) || demoMode;
 
   return (
-    <div id="top" className="mx-auto min-h-screen max-w-6xl px-4 py-10">
-      <header className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune</p>
-          <h1 className="mt-2 text-4xl font-semibold tracking-tight">FPS and 1% low health, in plain English.</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-400">
-            The website is the dashboard. A quiet local helper scans this PC, applies anti-cheat-safe Windows fixes, and can remove itself when you are done.
-          </p>
-        </div>
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={demoMode} onChange={(event) => (event.target.checked ? startDemo() : onCleanup())} />
-          Demo Mode
-        </label>
-      </header>
-
-      <div className="mb-6 flex flex-wrap gap-2">
-        <button className={`rounded-lg px-4 py-2 text-sm ${view === "dashboard" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("dashboard")}>Dashboard</button>
-        <button className={`rounded-lg px-4 py-2 text-sm ${view === "history" ? "bg-zinc-100 font-semibold text-zinc-950" : "border border-zinc-700"}`} onClick={() => setView("history")}>History</button>
-      </div>
-
-      {view === "history" && (
-        <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => void onDeleteHistory()} />
-      )}
-
-      {view === "dashboard" && !connected && (
-        <motion.section initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="grid gap-4 md:grid-cols-2">
-          <Card>
-            <h2 className="text-lg font-semibold">How it works</h2>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-zinc-300">
-              <li>Download the helper and double-click it.</li>
-              <li>It scans your PC and opens this page with the results.</li>
-              <li>Start with the top 3 things. Fix what you want, and undo any change later.</li>
-            </ol>
-            <p className="mt-4 text-sm text-zinc-400">It checks your RAM speed, monitor refresh rate, Windows gaming settings, graphics drivers, startup apps, and more. Nothing changes until you press a Fix button.</p>
-            <details className="mt-3 text-sm text-zinc-400">
-              <summary className="cursor-pointer underline">Windows shows a warning when I open it</summary>
-              <p className="mt-2">Windows SmartScreen may say "Windows protected your PC" because the helper is a small tool without a paid certificate. Click <strong>More info</strong>, then <strong>Run anyway</strong>. If your browser warns about the download, choose to keep it.</p>
-            </details>
-          </Card>
-          <Card>
-            <h2 className="text-lg font-semibold">{helperReachable ? "RodTune helper is running" : HELPER_MISSING_TITLE}</h2>
-            {!helperReachable && (
-              <p className="mt-2 text-sm text-zinc-400">Download it, then double-click the file. This page connects by itself within a few seconds. The file may be named RodTune-Helper(1).exe, which is fine.</p>
-            )}
-              <label className="mt-4 block text-sm text-zinc-300">
-              Your name or Discord handle (needed before auto-send)
-              <input className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
-              {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
-            </label>
-            <a className="mt-4 inline-flex rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" href={config.helperDownloadUrl}>Download Helper</a>
-            <p className="mt-3 text-sm text-zinc-500">If this page does not connect, enter the 6-character code shown in the helper tray tooltip.</p>
-            <p className="mt-2 text-sm text-zinc-500">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay.</p>
-            <div className="mt-4 flex gap-2">
-              <input className="w-28 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 uppercase" maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !configReady} onClick={() => void onPair()}>Pair helper</button>
-            </div>
-            <label className="mt-4 flex items-center gap-2 text-sm text-zinc-300">
-              <input type="checkbox" checked={autoSend} onChange={(event) => setAutoSend(event.target.checked)} />
-              Auto-send scan report to Erod
-            </label>
-            <p className="mt-3 text-sm text-zinc-500">Every scan is also saved to this PC history, even if auto-send is off. You can delete that history later.</p>
-          </Card>
-        </motion.section>
-      )}
-
-      {view === "dashboard" && connected && report && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-          {(diffLines.length > 0 || biosLeft.length > 0) && (
-            <Card>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">Before and after</p>
-                  <h2 className="mt-1 text-lg font-semibold">{baseline ? `Baseline ${baseline.healthScore}/${baseline.healthGrade}` : "Baseline saved"}</h2>
-                </div>
-                <button className="rounded-lg border border-zinc-700 px-3 py-1 text-sm" onClick={() => { resetBaseline(); setBaseline(null); setDiffLines([]); }}>Reset Baseline</button>
-              </div>
-              <ul className="mt-3 space-y-1 text-sm text-zinc-300">
-                {diffLines.map((line) => <li key={line}>{line}</li>)}
-              </ul>
-              {biosLeft.length > 0 && (
-                <p className="mt-3 text-sm text-amber-300">Still needs help in BIOS: {biosLeft.join(", ")}</p>
-              )}
-            </Card>
-          )}
-
-          <div className="grid gap-4 md:grid-cols-[220px_1fr]">
-            <Card>
-              <ScoreRing score={report.healthScore} grade={report.healthGrade} />
-            </Card>
-            <Card>
-              <div className="grid gap-3 text-sm text-zinc-300 md:grid-cols-2">
-                <p>CPU: {report.hardware.cpuName}</p>
-                <p title={report.hardware.gpuVramMib ? `${report.hardware.gpuVramMib} MiB` : undefined}>GPU: {report.hardware.gpuName}, {Math.round(report.hardware.gpuVramGb)} GB, driver {report.hardware.gpuDriverDisplay || report.hardware.gpuDriverVersion}</p>
-                <p>RAM: {report.hardware.totalRamGb.toFixed(0)} GB {report.hardware.ramType} @ {ramSpeedText(report.hardware)}</p>
-                <p>Power: {report.hardware.powerPlanName}</p>
-                <p>ReBAR: {report.hardware.resizableBarStatus}</p>
-                <p>PCIe: {report.pcie?.currentWidth ? `x${report.pcie.currentWidth} Gen ${report.pcie.currentGeneration}` : "Unknown"}</p>
-                <p>Temps: GPU {report.thermals?.gpuCelsius == null ? "N/A" : `${report.thermals.gpuCelsius} °C`}, CPU {report.thermals?.cpuCelsius == null ? "N/A" : `${report.thermals.cpuCelsius} °C`}</p>
-                <p>Network: {report.network?.adapterType ?? "Unknown"} {report.network?.linkSpeed ?? ""} · DNS {report.network?.dnsLabel ?? "Unknown"}</p>
-                <p>Uptime: {report.uptime?.hours ?? 0} hours</p>
-                <p>Caches: {formatBytes(report.hardware.caches.totalBytes)}</p>
-              </div>
-              <div className="mt-4 space-y-1 text-sm text-zinc-400">
-                {report.hardware.monitors.map((monitor) => (
-                  <p key={monitor.name}>{monitor.name}{monitor.isPrimary ? " (primary)" : ""}: {monitor.currentHz} / {monitor.maxHz} Hz</p>
-                ))}
-              </div>
-            </Card>
+    <div className={"rt-shell retro-scanlines theme-" + theme}>
+      <AnimatePresence>{showIntro && <Intro onDone={() => setShowIntro(false)} />}</AnimatePresence>
+      <BackgroundFx theme={theme} />
+      <div className="rt-app mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 md:flex-row md:gap-5">
+        <aside className="rt-card mb-4 w-full p-4 md:mb-0 md:w-56">
+          <div className="flex items-center gap-2">
+            <img src="/icon-32.png" alt="" width="32" height="32" className="brand-icon" />
+            <strong className="wordmark"><span className="word-fps">FPS</span><span className="word-tune">Tune</span></strong>
           </div>
+          <nav className="mt-5 grid gap-1 text-sm">
+            {([
+              ["dashboard", "Dashboard"],
+              ["games", "Game boosts"],
+              ["health", "PC Health"],
+              ["history", "History"],
+              ["settings", "Settings"]
+            ] as [View, string][]).map(([id, label]) => (
+              <button key={id} className={"rounded-xl px-3 py-2 text-left " + (view === id ? "rt-btn" : "rt-btn-ghost")} onClick={() => setView(id)}>{label}</button>
+            ))}
+          </nav>
+          <p className="mt-6 text-xs rt-muted">Safe to try. You can undo changes.</p>
+        </aside>
 
-          <Card>
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <label className="text-sm text-zinc-300">
-                Name or Discord handle
-                <input className="ml-2 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={displayName} onChange={(event) => void applyChosenName(event.target.value, "Edited")} placeholder="Name or Discord handle" />
-                {nameSource && <span className="mt-1 block text-xs text-zinc-500">Filled from {nameSource}. You can edit this.</span>}
-              </label>
-              <label className="flex items-center gap-2 text-sm text-zinc-300">
-                <input type="checkbox" checked={demoMode ? false : autoSend} disabled={demoMode} onChange={(event) => setAutoSend(event.target.checked)} />
-                Auto-send scan report to Erod
-              </label>
-            <p className="mt-2 text-sm text-zinc-500">Each scan is saved to History automatically, even when auto-send is off.</p>
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button className="rounded-lg bg-zinc-100 px-4 py-2 text-sm font-semibold text-zinc-950" disabled={busy} onClick={() => void runScan()}>Scan PC</button>
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={() => void onFixAll()}>Fix All Safe Items</button>
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || !payload} onClick={() => report && void ensureReportName(report).then((name) => submitReport(report, report.appliedFixes.length ? "updated" : "scan", name))}>
-                {report.appliedFixes.length ? "Resend Updated Report" : "Send Report"}
-              </button>
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => setPreviewOpen((open) => !open)}>{previewOpen ? "Hide report preview" : "Preview report"}</button>
-              {copyFallback && payload && (
-                <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => void navigator.clipboard.writeText(payloadMarkdown(payload))}>Copy Report</button>
-              )}
-              <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={() => void onUndo()} title="Undo the last change RodTune made">Undo last change</button>
-            </div>
-            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-500">
-              <input type="checkbox" checked={restorePoint} onChange={(event) => setRestorePoint(event.target.checked)} />
-              Create a Windows System Restore point before elevated fixes
-            </label>
-            <AnimatePresence>
-              {previewOpen && payload && (
-                <motion.pre initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="mt-4 overflow-auto rounded-lg bg-zinc-950 p-4 text-xs text-zinc-300">
-                  {JSON.stringify(payload, null, 2)}
-                </motion.pre>
-              )}
-            </AnimatePresence>
-          </Card>
-
-          <TopSummary report={report} busy={busy} onAction={(action) => void runCardAction(action)} fixStates={fixStates} />
-
-          {GROUP_ORDER.map((group) => {
-            const items = groupFindings(report.findings)[group];
-            if (items.length === 0) return null;
-            const cards = (
-              <div className="space-y-3">
-                {items.map((finding, index) => (
-                  <motion.div key={finding.id} id={"finding-" + finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1], delay: Math.min(index, 14) * 0.06 }} className="scroll-mt-6">
-                    <FindingCard finding={finding} report={report} busy={busy} fixStates={fixStates} onAction={(action) => void runCardAction(action)} onGuide={() => setTipsOpen(true)} />
-                  </motion.div>
-                ))}
-              </div>
-            );
-            if (group === "good") {
-              return (
-                <details key={group} className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-                  <summary className="cursor-pointer text-lg font-semibold">{GROUP_TEXT.good.title} ({items.length})</summary>
-                  <p className="mt-1 text-sm text-zinc-400">{GROUP_TEXT.good.blurb}</p>
-                  <div className="mt-3">{cards}</div>
-                </details>
-              );
-            }
-            return (
-              <section key={group} className="space-y-3" aria-labelledby={"group-" + group}>
-                <div>
-                  <h2 id={"group-" + group} className="text-lg font-semibold">{GROUP_TEXT[group].title} <span className="text-sm font-normal text-zinc-500">({items.length})</span></h2>
-                  <p className="text-sm text-zinc-400">{GROUP_TEXT[group].blurb}</p>
-                </div>
-                {cards}
-              </section>
-            );
-          })}
-
-          <section id="display-stability" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-            <div className="flex items-start justify-between gap-3">
-              <h2 className="text-lg font-semibold">Display and driver stability</h2>
-              <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
-            </div>
-            <p className="mt-2 text-sm text-zinc-400">
-              Last 14 days: TDR {report.displayStability?.tdrCount ?? 0}, NVIDIA {report.displayStability?.nvidiaDriverErrorCount ?? 0}, AMD {report.displayStability?.amdDriverErrorCount ?? 0}. Unexpected restarts (Kernel-Power 41): {report.displayStability?.kernelPowerCount ?? 0}.
-              Latest hang: {formatStamp(report.displayStability?.mostRecentHangUtc)}. Latest unexpected restart: {formatStamp(report.displayStability?.mostRecentKernelPowerUtc)}.
-            </p>
-          </section>
-
-          {(report.overlays?.length ?? 0) > 0 && (
-            <OverlayPanel
-              overlays={report.overlays ?? []}
-              closeNames={closeOverlays}
-              busy={busy}
-              onCloseChange={setCloseOverlays}
-              onClose={() => void closeTickedOverlays()}
-              onKeepChange={(name, kept) => void changeOverlayKeep(name, kept)}
-            />
-          )}
-
-          {(report.gameTips?.length ?? 0) > 0 && (
-            <section id="game-tips" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-              <div className="flex items-start justify-between gap-3">
-                <button className="text-lg font-semibold" onClick={() => setTipsOpen((open) => !open)}>Tips for Your Games</button>
-                <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
-              </div>
-              {tipsOpen && (
-                <div className="mt-3 space-y-3">
-                  {report.gameTips?.map((tip) => (
-                    <div key={tip.gameId}>
-                      <p className="font-medium">{tip.gameName}</p>
-                      <ul className="mt-1 list-disc pl-5 text-sm text-zinc-400">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          <StartupPanel
-            apps={report.startupApps}
-            busy={busy}
-            onToggle={toggleStartupGroup}
-            onUndo={() => void undoStartupChoices()}
-          />
-
-          <Card>
-            <div className="flex items-start justify-between gap-3">
-              <h2 className="text-lg font-semibold">Manual guide cards</h2>
-              <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
-            </div>
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              {report.guides.map((guide) => (
-                <div key={guide.id} id={guide.id} className="scroll-mt-6">
-                  <GuidePanel guide={guide} selected={vendorTabs[guide.id] || guide.selectedVendor || ""} onSelect={(id) => setVendorTabs((current) => ({ ...current, [guide.id]: id }))} />
-                </div>
+        <main className="min-w-0 flex-1">
+          <header className="mb-4 flex flex-wrap items-center justify-end gap-3">
+            <div className="theme-picker" aria-label="Theme picker">
+              {THEMES.map((item) => (
+                <button
+                  key={item.id}
+                  className="theme-swatch"
+                  title={item.name}
+                  aria-label={item.name}
+                  aria-pressed={theme === item.id}
+                  style={{ background: `linear-gradient(135deg, ${item.swatches[0]}, ${item.swatches[1]})` }}
+                  onClick={() => chooseTheme(item.id)}
+                />
               ))}
             </div>
-          </Card>
+            <div className="flex flex-wrap gap-2">
+              <button className="rt-btn rt-btn-ghost" onClick={() => setShowDetails((open) => !open)}>{showDetails ? "Hide details" : "Show details"}</button>
+              <button className="rt-btn" disabled={busy} onClick={() => connected ? void runScan() : startDemo()}>{connected ? "Scan again" : "Try Demo Mode"}</button>
+            </div>
+          </header>
 
-          {backups.length > 0 && (
-            <section id="backups" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="text-lg font-semibold">Backups</h2>
-                <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
-              </div>
-              <div className="mt-3 space-y-2">
-                {backups.map((backup) => (
-                  <div key={backup.id} className="flex items-center justify-between gap-3 text-sm">
-                    <span>{backup.description}</span>
-                    <button className="rounded-md border border-zinc-700 px-3 py-1" onClick={() => void onUndo(backup.id)}>Restore</button>
+          <AnimatePresence mode="wait">
+            {stage === "scan" && (
+              <motion.section key="scan" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rt-card p-6">
+                <h1 className="text-3xl font-semibold">Getting to know your PC.</h1>
+                <p className="mt-2 rt-muted">This only takes a moment.</p>
+                <div className="mt-6 grid gap-6 md:grid-cols-[180px_1fr]">
+                  <SpeedGauge value={scanPercent} label="Checking" />
+                  <div>
+                    <p className="font-semibold">Here's what we're checking</p>
+                    <ul className="mt-3 space-y-2">
+                      {SCAN_STEPS.map((step, index) => (
+                        <li key={step} className="flex items-center gap-2 text-sm">
+                          <span>{index < scanStep ? "Done" : index === scanStep ? "Now" : "Next"}</span>
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="skeleton mt-4 h-3 w-full" />
                   </div>
+                </div>
+                <p className="mt-4 text-sm rt-muted">Nothing changes until you choose a Fix.</p>
+              </motion.section>
+            )}
+
+            {stage === "success" && report && (
+              <motion.section key="success" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="rt-card p-8 text-center">
+                <motion.div initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="mx-auto flex h-16 w-16 items-center justify-center rounded-full text-3xl" style={{ background: "var(--good)", color: "#052e16" }}>✓</motion.div>
+                <h1 className="mt-4 text-3xl font-semibold">You're ready to play!</h1>
+                <p className="mt-2 rt-muted">That change is done. You can undo any time.</p>
+                <div className="mt-6 flex items-center justify-center gap-6">
+                  <ScoreRing value={beforeScore ?? 72} label="Before" size={110} />
+                  <span className="text-2xl">→</span>
+                  <ScoreRing value={report.healthScore} label={scoreWord(report.healthScore)} size={120} />
+                </div>
+                <div className="mt-6 flex justify-center gap-2">
+                  <button className="rt-btn" onClick={() => setStage("idle")}>Back to my PC</button>
+                  <button className="rt-btn rt-btn-ghost" onClick={() => void onUndo()}>Undo these changes</button>
+                </div>
+              </motion.section>
+            )}
+
+            {stage === "idle" && view === "dashboard" && !connected && (
+              <motion.section key="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid gap-4 md:grid-cols-2">
+                <div className="rt-card p-5">
+                  <h1 className="text-3xl font-semibold">Let's make your games faster.</h1>
+                  <p className="mt-3 rt-muted">Open {PRODUCT_NAME} on this PC. It stays in the tray, scans when you click it, and walks you through easy fixes.</p>
+                  <a className="rt-btn mt-4 inline-flex" href={config.helperDownloadUrl}>Download {PRODUCT_NAME}</a>
+                </div>
+                <div className="rt-card p-5">
+                  <h2 className="text-lg font-semibold">{helperReachable ? PRODUCT_NAME + " is open" : HELPER_MISSING_TITLE}</h2>
+                  <p className="mt-2 text-sm rt-muted">If this page does not connect, enter the 6-letter code from the tray icon.</p>
+                  <div className="mt-4 flex gap-2">
+                    <input className="w-28 rounded-xl border px-3 py-2 uppercase" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
+                    <button className="rt-btn" disabled={busy} onClick={() => void onPair()}>Connect</button>
+                  </div>
+                  <button className="rt-btn rt-btn-ghost mt-3" onClick={startDemo}>Try Demo Mode</button>
+                </div>
+              </motion.section>
+            )}
+
+            {stage === "idle" && view === "dashboard" && connected && report && (
+              <motion.div key="dash" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+                <section className="rt-card hero-card p-5" style={{ background: "var(--hero)" }}>
+                  <div className="grid gap-4 md:grid-cols-[160px_1fr_auto] md:items-center">
+                    <ScoreRing value={report.healthScore} label={scoreWord(report.healthScore)} />
+                    <div className="hero-copy">
+                      <h1 className="text-3xl font-semibold">{theme === "bold" ? "Let's play without the lag." : theme === "minimal" ? "A smoother game starts here." : theme === "glass" ? "Ready for a smoother game?" : theme === "retro" ? "Let's get you playing." : "Let's make your games faster."}</h1>
+                      <p className="mt-2 rt-muted">More speed. Less waiting.</p>
+                    </div>
+                    <button className="rt-btn" disabled={busy} onClick={() => void onFixAll()}>Fix everything recommended</button>
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div className="flex items-end justify-between">
+                    <h2 className="text-lg font-semibold">Ways to boost your games</h2>
+                    <span className="text-sm rt-muted">{boosts.length} things we can improve</span>
+                  </div>
+                  {boosts.map((finding, index) => (
+                    <motion.article key={finding.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index, 8) * 0.05 }} className="rt-card flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide rt-accent">{impactLabel(finding)}</p>
+                        <h3 className="mt-1 font-semibold">{friendlyTitle(finding)}</h3>
+                        <p className="text-sm rt-muted">{friendlySummary(finding)}</p>
+                        {jargonLine(finding) && <p className="mt-1 text-xs rt-muted">{jargonLine(finding)}</p>}
+                        {showDetails && <p className="mt-2 text-xs rt-muted">{finding.detail}</p>}
+                      </div>
+                      <button className="rt-btn" disabled={busy} onClick={() => void onFix(finding)}>{finding.fix && fixName(finding.fix) !== "None" ? "Fix" : finding.biosOnly ? "Show me how" : "See steps"}</button>
+                    </motion.article>
+                  ))}
+                </section>
+
+                <section className="rt-card p-4">
+                  <h2 className="font-semibold">Quick actions</h2>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {commands.filter((command) => command.section === "fps").map((command) => (
+                      <button key={command.id} className="rt-btn rt-btn-ghost" disabled={busy} onClick={() => void onCommand(command)} title={command.jargonHint || command.plain}>{command.title}</button>
+                    ))}
+                  </div>
+                </section>
+
+                {(report.detectedGames?.length ?? 0) > 0 && (
+                  <section className="rt-card p-4">
+                    <h2 className="font-semibold">Your games</h2>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {report.detectedGames?.map((game) => (
+                        <button key={game.id} className="rt-btn rt-btn-ghost" onClick={() => setView("games")}>{game.name}</button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {(report.startupApps?.length ?? 0) > 0 && (
+                  <StartupPanel
+                    apps={report.startupApps}
+                    busy={busy}
+                    onToggle={onStartupToggle}
+                    onUndo={() => void onStartupUndo()}
+                  />
+                )}
+
+                {(report.overlays?.length ?? 0) > 0 && (
+                  <OverlayPanel
+                    overlays={report.overlays ?? []}
+                    closeNames={overlayClose}
+                    busy={busy}
+                    onCloseChange={setOverlayClose}
+                    onClose={() => void onOverlayClose()}
+                    onKeepChange={(processName, kept) => void onOverlayKeep(processName, kept)}
+                  />
+                )}
+              </motion.div>
+            )}
+
+            {stage === "idle" && view === "health" && report && (
+              <motion.section key="health" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
+                <div className="rt-card p-5">
+                  <h1 className="text-2xl font-semibold">PC Health</h1>
+                  <p className="mt-2 rt-muted">{report.audit?.summary || "No health check yet. Scan this PC first."}</p>
+                </div>
+                {(report.audit?.problems ?? []).map((finding) => (
+                  <article key={finding.id} className="rt-card p-4">
+                    <h3 className="font-semibold">{friendlyTitle(finding)}</h3>
+                    <p className="text-sm rt-muted">{friendlySummary(finding)}</p>
+                    {finding.guideSteps && finding.guideSteps.length > 0 && (
+                      <details className="mt-2 text-sm">
+                        <summary>Show steps</summary>
+                        <ol className="mt-2 list-decimal pl-5">{finding.guideSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+                      </details>
+                    )}
+                    {fixName(finding.fix) !== "None" && <button className="rt-btn mt-3" disabled={busy} onClick={() => void onFix(finding)}>Fix</button>}
+                  </article>
                 ))}
-              </div>
-            </section>
-          )}
+                <div className="rt-card p-4">
+                  <h2 className="font-semibold">Troubleshooting</h2>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {commands.filter((command) => command.section === "audit").map((command) => (
+                      <button key={command.id} className="rt-btn rt-btn-ghost" disabled={busy} onClick={() => void onCommand(command)}>{command.title}</button>
+                    ))}
+                  </div>
+                </div>
+              </motion.section>
+            )}
 
-          <Card>
-            <h2 className="text-lg font-semibold">Done and clean up</h2>
-            <p className="mt-2 text-sm text-zinc-400">The helper removes itself after 1 hour of no use or when you restart. Your history and undo backups stay. Done and Clean Up does the same thing now.</p>
-            <label className="mt-3 flex items-center gap-2 text-sm text-zinc-300">
-              <input type="checkbox" checked={deleteBackups} onChange={(event) => setDeleteBackups(event.target.checked)} />
-              Also delete the undo backups in Local AppData
-            </label>
-            <button className="mt-3 rounded-lg bg-rose-500 px-4 py-2 text-sm font-semibold" disabled={busy} onClick={() => void onCleanup()}>Done & Clean Up</button>
-          </Card>
-        </motion.div>
-      )}
+            {stage === "idle" && view === "games" && report && (
+              <motion.section key="games" className="space-y-3">
+                {(report.gameTips ?? []).map((tip) => (
+                  <article key={tip.gameId} className="rt-card p-4">
+                    <h2 className="text-lg font-semibold">{tip.gameName}</h2>
+                    <ul className="mt-2 list-disc pl-5 text-sm rt-muted">{tip.tips.map((line) => <li key={line}>{line}</li>)}</ul>
+                    {tip.settings && <ul className="mt-2 list-disc pl-5 text-sm">{tip.settings.map((line) => <li key={line}>{line}</li>)}</ul>}
+                  </article>
+                ))}
+              </motion.section>
+            )}
 
-      {view === "dashboard" && <ScanProgressBar state={scanProgress} />}
-      <p className="mt-8 text-sm text-zinc-500" role="status" aria-live="polite">{scanProgress ? "" : displayStatus(status, connected)}</p>
+            {stage === "idle" && view === "history" && (
+              <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => setHistoryScans([])} />
+            )}
+
+            {stage === "idle" && view === "settings" && (
+              <section className="rt-card space-y-3 p-5">
+                <h1 className="text-2xl font-semibold">Settings</h1>
+                <label className="block text-sm">
+                  Your name or Discord handle
+                  <input className="mt-1 w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={displayName} onChange={(event) => {
+                    setDisplayName(event.target.value);
+                    rememberName(historyKey, event.target.value);
+                    if (target) void saveHelperName(target, event.target.value);
+                  }} />
+                  {nameSource && <span className="mt-1 block text-xs rt-muted">Filled from {nameSource}.</span>}
+                </label>
+                {showDetails && report && (
+                  <div className="text-sm rt-muted">
+                    <p>CPU: {report.hardware.cpuName}</p>
+                    <p>GPU: {report.hardware.gpuName}</p>
+                    <p>RAM: {report.hardware.totalRamGb.toFixed(0)} GB {report.hardware.ramType} at {ramSpeedText(report.hardware)}</p>
+                    <p>Temps: GPU {report.thermals?.gpuCelsius == null ? "N/A" : `${report.thermals.gpuCelsius} C`}, CPU {report.thermals?.cpuCelsius == null ? "N/A" : `${report.thermals.cpuCelsius} C`}</p>
+                  </div>
+                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={demoMode} onChange={(event) => event.target.checked ? startDemo() : setDemoMode(false)} />
+                  Demo Mode
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={autoSend} onChange={(event) => setAutoSend(event.target.checked)} />
+                  Send a scan report to Erod
+                </label>
+                {backups.length > 0 && (
+                  <div>
+                    <h2 className="font-semibold">Undo a change</h2>
+                    {backups.map((backup) => (
+                      <div key={backup.id} className="mt-2 flex items-center justify-between gap-2 text-sm">
+                        <span>{backup.description}</span>
+                        <button className="rt-btn rt-btn-ghost" onClick={() => void onUndo()}>Undo</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <button className="rt-btn rt-btn-ghost" onClick={() => setShowIntro(true)}>Replay intro</button>
+                {target && (
+                  <button className="rt-btn rt-btn-ghost" disabled={busy} onClick={() => void cleanupHelper(target, false).then(() => { setTarget(null); setReport(null); clearHelperSession(window.sessionStorage); setStatus(PRODUCT_NAME + " closed. Your history stays."); })}>Quit {PRODUCT_NAME}</button>
+                )}
+              </section>
+            )}
+          </AnimatePresence>
+
+          {jobMessage && <p className="mt-4 text-sm rt-muted">{jobMessage}</p>}
+          <p className="mt-6 text-sm rt-muted" role="status">{status}</p>
+        </main>
+      </div>
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}
-          brand={biosBrand}
+          brand={report.biosVendor || "generic"}
           board={report.hardware.motherboard}
           biosVersion={report.hardware.biosVersion}
           biosDate={report.hardware.biosDate}
-          onBrand={setBiosBrand}
+          onBrand={() => undefined}
           onClose={() => setBiosTopic(null)}
-          onRestart={() => void restartBios()}
-          onDiscord={() => void sendBiosGuide()}
+          onRestart={() => undefined}
+          onDiscord={() => undefined}
         />
       )}
     </div>
   );
 }
 
-function formatStamp(value?: string | null) {
-  if (!value) return "none";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.replace(/\.$/, "");
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}
-
-function Card({ children }: { children: ReactNode }) {
-  return <section className="rt-card rounded-xl border border-zinc-800 bg-zinc-950 p-5">{children}</section>;
-}
-
-function ScoreRing({ score, grade }: { score: number; grade: string }) {
-  const radius = 42;
-  const circ = 2 * Math.PI * radius;
-  const offset = circ - (score / 100) * circ;
-  return (
-    <div className="flex flex-col items-center">
-      <svg width="120" height="120" viewBox="0 0 120 120">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="#27272a" strokeWidth="8" />
-        <motion.circle cx="60" cy="60" r={radius} fill="none" stroke="#f4f4f5" strokeWidth="8" strokeLinecap="round" strokeDasharray={circ} initial={{ strokeDashoffset: circ }} animate={{ strokeDashoffset: offset }} transition={spring} transform="rotate(-90 60 60)" />
-        <text x="60" y="66" textAnchor="middle" fill="#f4f4f5" fontSize="22" fontWeight="600"><CountUp value={score} /></text>
-      </svg>
-      <p className="mt-1 text-sm text-zinc-400">Grade {grade}</p>
-    </div>
-  );
-}
-
-function GuidePanel({ guide, selected, onSelect }: { guide: GuideCard; selected: string; onSelect: (id: string) => void }) {
-  const active = guide.vendors?.find((vendor) => vendor.id === selected) ?? guide.vendors?.[0];
-  return (
-    <div className="rounded-lg border border-zinc-800 p-3">
-      <h3 className="font-semibold">{guide.title}</h3>
-      {guide.vendors && guide.vendors.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {guide.vendors.map((vendor) => (
-            <button key={vendor.id} aria-pressed={vendor.id === (active?.id ?? "")} className={`rounded-md px-2 py-1 text-xs ${vendor.id === (active?.id ?? "") ? "bg-zinc-100 text-zinc-950" : "border border-zinc-700 text-zinc-300"}`} onClick={() => onSelect(vendor.id)}>
-              {vendor.label}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="mt-2 text-sm text-zinc-400">{active?.body || guide.body}</p>
-    </div>
-  );
-}
-
-function severityClass(severity: ScanReport["findings"][number]["severity"]) {
-  const rank = severityRank(severity);
-  if (rank === 3) return "text-xs font-semibold uppercase tracking-wide text-rose-400";
-  if (rank === 2) return "text-xs font-semibold uppercase tracking-wide text-amber-300";
-  if (rank === 1) return "text-xs font-semibold uppercase tracking-wide text-sky-300";
-  return "text-xs font-semibold uppercase tracking-wide text-emerald-300";
-}
-
-function demoFixedTitle(fix: string): string {
-  const titles: Record<string, string> = {
-    EnableHighPerformancePowerPlan: "Power plan is set to High Performance",
-    EnableGameMode: "Windows Game Mode is on",
-    EnableHags: "Hardware-Accelerated GPU Scheduling is on",
-    DisableGameDvr: "Xbox Game DVR background recording is off",
-    DisableMouseAcceleration: "Enhance Pointer Precision is off",
-    CleanCaches: "Shader caches and Temp folders were cleaned",
-    AddDefenderExclusions: "Game libraries are excluded from Defender scanning",
-    DisableStartupApps: "Selected startup apps were disabled",
-    SetMonitorMaxHz: "Monitors are using their highest refresh rate",
-    RaiseTdrDelay: "TDR timeout is 8 seconds",
-    DisableFastStartup: "Fast Startup is off"
-  };
-  return titles[fix] || "This item was fixed in demo";
-}
-
-function demoFixedMessage(fix: string): string {
-  const messages: Record<string, string> = {
-    EnableHighPerformancePowerPlan: "Power plan set to High Performance.",
-    EnableGameMode: "Windows Game Mode is on.",
-    EnableHags: "HAGS is enabled. Restart Windows for the change to take effect.",
-    DisableGameDvr: "Xbox Game DVR background recording is off.",
-    DisableMouseAcceleration: "Mouse acceleration is off.",
-    CleanCaches: "Cleaned shader caches and Temp folders.",
-    AddDefenderExclusions: "Added Defender exclusions for detected game libraries.",
-    DisableStartupApps: "Disabled selected startup apps.",
-    SetMonitorMaxHz: "Set monitors to the highest refresh rate at the current resolution.",
-    RaiseTdrDelay: "TDR timeout set to 8 seconds. Restart Windows for the change to take effect.",
-    DisableFastStartup: "Fast Startup is off."
-  };
-  return messages[fix] || "Applied a demo fix.";
-}
-
-function applyDemoFix(report: ScanReport, fix: string, startupIds: string[]): ScanReport {
-  const next = structuredClone(report);
-  next.appliedFixes = [...next.appliedFixes, demoFixedMessage(fix)];
-  next.findings = next.findings.map((finding) => fixName(finding.fix) === fix ? { ...finding, severity: "Good", fix: "None", title: demoFixedTitle(fix), detail: "This demo item was marked fixed." } : finding);
-  if (fix === "SetMonitorMaxHz") {
-    next.hardware.monitors = next.hardware.monitors.map((monitor) => ({ ...monitor, currentHz: monitor.maxHz, stuckBelowMax: false }));
-  }
-  next.healthScore = Math.min(100, next.healthScore + 12);
-  next.healthGrade = next.healthScore >= 90 ? "A" : next.healthScore >= 80 ? "B" : next.healthScore >= 70 ? "C" : next.healthScore >= 60 ? "D" : "F";
-  void startupIds;
-  return next;
-}
-
-type FixStates = Record<string, "working" | "done">;
-
-function isPrimaryAction(action: CardAction, finding: Finding): boolean {
-  if (action.kind === "fix") return true;
-  if (action.kind === "bios") return isBiosFinding(finding);
-  return action.kind === "guide" && (action.href === "#startup-apps" || action.href === "#overlays");
-}
-
-function ActionButton({ action, busy, fixStates, onAction, primary }: { action: CardAction; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void; primary: boolean }) {
-  const state = action.kind === "fix" ? fixStates[action.fix] : undefined;
-  const look = primary
-    ? "bg-zinc-100 font-semibold text-zinc-950"
-    : "border border-zinc-700 text-zinc-200";
-  return (
-    <button className={"fix-btn rounded-lg px-3 py-2 text-sm " + look + (state ? " fix-btn-" + state : "")} disabled={busy} onClick={() => onAction(action)}>
-      <span className="fix-btn-label">{action.label}</span>
-      {state === "working" && <span className="fix-btn-state"><span className="fix-spinner" /></span>}
-      {state === "done" && <span className="fix-btn-state fix-check" aria-label="Done">&#10003;</span>}
-    </button>
-  );
-}
-
-function splitActions(finding: Finding, report: ScanReport) {
-  const links = linksForFinding(finding.id)
-    .filter((link) => !link.href.startsWith("#guide-") || report.guides.some((guide) => "#" + guide.id === link.href))
-    .map((link) => ({ kind: "guide", href: link.href, label: link.label }) as CardAction);
-  const all = [...actionsForFinding(finding, report), ...links];
-  const seen = new Set<string>();
-  const unique = all.filter((action) => {
-    const key = action.kind === "guide" ? "guide:" + action.href : action.kind === "fix" ? "fix:" + action.fix : JSON.stringify(action);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  let primary = unique.filter((action) => isPrimaryAction(action, finding));
-  let more = unique.filter((action) => !isPrimaryAction(action, finding));
-  if (primary.length === 0 && more.length > 0) {
-    primary = [more[0]];
-    more = more.slice(1);
-  }
-  return { primary, more };
-}
-
-function FindingCard({ finding, report, busy, fixStates, onAction, onGuide }: { finding: Finding; report: ScanReport; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void; onGuide: () => void }) {
-  const { primary, more } = splitActions(finding, report);
-  const details = hasDetails(finding);
-  const events = (finding.id === "display-stability" || finding.id === "kernel-power")
-    ? (report.displayStability?.recentEvents ?? []).filter((event) => finding.id === "kernel-power" ? event.kernelPower : !event.kernelPower).slice(0, 4)
-    : [];
-  void onGuide;
-  return (
-    <Card>
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0">
-          <p className={severityClass(finding.severity)}>{severityLabel(finding.severity)}</p>
-          <h3 className="mt-1 text-base font-semibold">{plainTitle(finding)}</h3>
-          <p className="mt-1 text-sm text-zinc-400">{plainSummary(finding)}</p>
-          {details && (
-            <details className="mt-2 text-sm text-zinc-500">
-              <summary className="cursor-pointer select-none text-xs text-zinc-400 underline">Details</summary>
-              <p className="mt-1">{finding.detail}</p>
-              {events.length > 0 && (
-                <ul className="mt-2 space-y-1 text-xs text-zinc-500">
-                  {events.map((event) => (
-                    <li key={event.timeUtc + event.eventId}>{formatStamp(event.timeUtc)} · {event.source} {event.eventId}: {event.excerpt || "No message excerpt."}</li>
-                  ))}
-                </ul>
-              )}
-            </details>
-          )}
-        </div>
-        {(primary.length > 0 || more.length > 0) && (
-          <div className="flex shrink-0 flex-col items-start gap-2 md:items-end">
-            <div className="flex flex-wrap gap-2">
-              {primary.map((action) => <ActionButton key={JSON.stringify(action)} action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary />)}
-            </div>
-            {more.length > 0 && (
-              <details className="text-sm">
-                <summary className="cursor-pointer select-none text-xs text-zinc-400 underline">More options</summary>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {more.map((action) => <ActionButton key={JSON.stringify(action)} action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary={false} />)}
-                </div>
-              </details>
-            )}
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function TopSummary({ report, busy, fixStates, onAction }: { report: ScanReport; busy: boolean; fixStates: FixStates; onAction: (action: CardAction) => void }) {
-  const top = topThings(report, 3);
-  return (
-    <Card>
-      <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">Start here</p>
-      <h2 className="mt-1 text-lg font-semibold">{summaryHeadline(report)}</h2>
-      {top.length > 0 && (
-        <ol className="mt-3 space-y-2">
-          {top.map((finding, index) => {
-            const { primary } = splitActions(finding, report);
-            const action = primary[0];
-            return (
-              <li key={finding.id} className="flex flex-col gap-2 rounded-lg border border-zinc-800 p-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-semibold">{index + 1}</span>
-                  <div>
-                    <button className="text-left text-sm font-semibold hover:underline" onClick={() => jumpToFinding(finding.id)}>{plainTitle(finding)}</button>
-                    <p className="text-xs text-zinc-400">{plainSummary(finding)}</p>
-                  </div>
-                </div>
-                {action && <ActionButton action={action} busy={busy} fixStates={fixStates} onAction={onAction} primary />}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-    </Card>
-  );
-}
-
-function jumpToFinding(id: string) {
-  const node = document.getElementById("finding-" + id);
-  if (!node) return;
-  const parent = node.closest("details");
-  if (parent) parent.open = true;
-  node.scrollIntoView({ behavior: "smooth", block: "center" });
-  node.classList.add("anchor-flash");
-  window.setTimeout(() => node.classList.remove("anchor-flash"), 1600);
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }

@@ -58,7 +58,7 @@ export default function AdminApp() {
   if (!unlocked) {
     return (
       <div className="mx-auto min-h-screen max-w-lg px-4 py-16">
-        <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune admin</p>
+        <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">FPSTune admin</p>
         <h1 className="mt-2 text-3xl font-semibold">Private scan history</h1>
         <p className="mt-3 text-sm text-zinc-400">This page lists every PC that saved a scan. There is no public directory and no account system.</p>
         <form
@@ -86,7 +86,7 @@ export default function AdminApp() {
     <div className="mx-auto min-h-screen max-w-6xl px-4 py-10">
       <header className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
-          <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">RodTune admin</p>
+          <p className="text-xs font-medium uppercase tracking-[0.22em] text-zinc-500">FPSTune admin</p>
           <h1 className="mt-2 text-3xl font-semibold">Friends and PCs</h1>
         </div>
         <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" onClick={() => { sessionStorage.removeItem(TOKEN_KEY); setToken(""); setUnlocked(false); setSelected(null); setStatus("Enter the admin token to see every PC."); }}>

@@ -97,10 +97,10 @@ export function discordBody(payload: Required<ReportPayload>) {
   const who = payload.displayName || "a friend";
   const color = payload.healthScore >= 80 ? 0x12b76a : payload.healthScore >= 60 ? 0xf5a524 : 0xf04438;
   return {
-    username: "RodTune",
+    username: "FPSTune",
     embeds: [
       {
-        title: `RodTune ${payload.kind === "updated" ? "updated " : ""}report from ${who}`,
+        title: `FPSTune ${payload.kind === "updated" ? "updated " : ""}report from ${who}`,
         color,
         fields: [
           { name: "Health", value: `${payload.healthScore}/100 (${payload.healthGrade})`, inline: true },
@@ -143,7 +143,7 @@ async function postWebhook(
 ): Promise<boolean> {
   const discord = isDiscordWebhook(url);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const rawBody = JSON.stringify(discord ? discordBody(payload) : { source: "RodTune", report: payload });
+  const rawBody = JSON.stringify(discord ? discordBody(payload) : { source: "FPSTune", report: payload });
   if (!discord && secret) {
     if (signing === "hmac") {
       headers["X-RodTune-Signature"] = await signRodTuneBody(secret, rawBody);

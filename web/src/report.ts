@@ -32,7 +32,7 @@ export function buildReportPayload(report: ScanReport, displayName: string, kind
 export function payloadMarkdown(payload: ReportPayload): string {
   const who = payload.displayName || "a friend";
   return [
-    `**RodTune report from ${who}**`,
+    `**FPSTune report from ${who}**`,
     `Health: ${payload.healthScore}/100 (${payload.healthGrade})`,
     `CPU: ${payload.cpu}`,
     `GPU: ${payload.gpu}`,

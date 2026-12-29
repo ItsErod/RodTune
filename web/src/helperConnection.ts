@@ -9,10 +9,10 @@ export const HELPER_PORT_START = 47821;
 export const HELPER_PORT_END = 47830;
 export const HELPER_SESSION_KEY = "rodtune.helper.session";
 
-export const HELPER_MISSING_TITLE = "RodTune helper isn't running";
-export const HELPER_MISSING_STATUS = "RodTune helper isn't running.";
-export const HELPER_REPAIR_STATUS = "The helper rejected this tab's pairing token. Enter the 6-character code from the tray tooltip.";
-export const HELPER_READY_STATUS = "RodTune helper is running. Enter the 6-character code from the tray tooltip.";
+export const HELPER_MISSING_TITLE = "RodTune is not open yet";
+export const HELPER_MISSING_STATUS = "RodTune is not open yet.";
+export const HELPER_REPAIR_STATUS = "This page needs the 6-letter code from the RodTune tray icon.";
+export const HELPER_READY_STATUS = "RodTune is open. Enter the 6-letter code from the tray icon.";
 
 export class HelperNetworkError extends Error {
   constructor(message = HELPER_MISSING_STATUS) {

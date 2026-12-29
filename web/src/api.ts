@@ -200,6 +200,21 @@ export function checkGpuDriver(target: HelperTarget) {
   return helperFetch<{ installed: string; vendor: string; page: string; message: string }>(target, "/api/driver-check");
 }
 
+export function listCommands(target: HelperTarget) {
+  return helperFetch<import("./types").HelperCommand[]>(target, "/api/commands");
+}
+
+export function runCommand(target: HelperTarget, id: string) {
+  return helperFetch<{ success: boolean; message: string }>(target, "/api/command", {
+    method: "POST",
+    body: JSON.stringify({ id })
+  });
+}
+
+export function jobStatus(target: HelperTarget) {
+  return helperFetch<import("./types").JobStatus>(target, "/api/job");
+}
+
 export function cleanupHelper(target: HelperTarget, deleteBackups: boolean) {
   return helperFetch<{ ok: boolean }>(target, "/api/cleanup", {
     method: "POST",

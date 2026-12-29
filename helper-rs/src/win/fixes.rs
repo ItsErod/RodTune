@@ -17,7 +17,7 @@ pub fn apply(kind: FixKind, report: &ScanReport, startup_ids: &[String]) -> FixR
         return fail("No automatic fix is available for this item.");
     }
     if kind.needs_admin() && !elevation::is_administrator() {
-        return fail("This change needs permission. RodTune will ask Windows for it.");
+        return fail("This change needs permission. FPSTune will ask Windows for it.");
     }
     match kind {
         FixKind::EnableHighPerformancePowerPlan => enable_high_performance(),
@@ -55,7 +55,7 @@ pub fn apply(kind: FixKind, report: &ScanReport, startup_ids: &[String]) -> FixR
         FixKind::SyncClock => sync_clock(),
         FixKind::RepairSystemFiles => repair_system_files(),
         FixKind::RestartPendingUpdate => restart_pending(),
-        FixKind::StopBackgroundHogs => fail("Tick overlay helpers in the list. RodTune does not close Discord or other apps you use."),
+        FixKind::StopBackgroundHogs => fail("Tick overlay helpers in the list. FPSTune does not close Discord or other apps you use."),
         FixKind::None => fail("No automatic fix is available for this item."),
     }
 }
@@ -99,7 +99,7 @@ pub fn restore(record: &crate::models::BackupRecord) -> FixResult {
 pub fn undo_latest() -> FixResult {
     match backup::latest() {
         Some(record) => restore(&record),
-        None => fail("No RodTune backup was found."),
+        None => fail("No FPSTune backup was found."),
     }
 }
 
@@ -335,7 +335,11 @@ fn nvidia_low_latency() -> FixResult {
     backup.registry.push(registry::capture("HKCU", r"Software\NVIDIA Corporation\Global\NVTweak", "Gestalt"));
     backup::save(&backup);
     registry::set_dword("HKCU", r"Software\NVIDIA Corporation\Global\NVTweak", "Gestalt", 1);
-    ok(&backup, "NVIDIA Low Latency Mode was requested. If a game still feels delayed, open the NVIDIA app and set Low Latency Mode to Ultra.")
+    if registry::get_dword("HKCU", r"Software\NVIDIA Corporation\Global\NVTweak", "Gestalt") == Some(1) {
+        ok(&backup, "NVIDIA Low Latency Mode is on.")
+    } else {
+        ok(&backup, "FPSTune could not confirm Low Latency Mode. Open the NVIDIA app, Graphics, and set Low Latency Mode to Ultra.")
+    }
 }
 
 fn nvidia_shader_unlimited() -> FixResult {
@@ -344,7 +348,11 @@ fn nvidia_shader_unlimited() -> FixResult {
     backup.registry.push(registry::capture("HKLM", path, "ShaderCacheSize"));
     backup::save(&backup);
     registry::set_dword("HKLM", path, "ShaderCacheSize", 0xFFFFFFFF);
-    ok(&backup, "NVIDIA shader cache, saved game graphics data, is set to unlimited.")
+    if registry::get_dword("HKLM", path, "ShaderCacheSize") == Some(0xFFFFFFFF) {
+        ok(&backup, "NVIDIA shader cache, saved game graphics data, is set to unlimited.")
+    } else {
+        ok(&backup, "FPSTune could not confirm the shader cache size. Open the NVIDIA app, Graphics, and set Shader Cache Size to Unlimited.")
+    }
 }
 
 fn amd_anti_lag() -> FixResult {
@@ -352,7 +360,11 @@ fn amd_anti_lag() -> FixResult {
     backup.registry.push(registry::capture("HKCU", r"Software\AMD\DVR", "AntiLag"));
     backup::save(&backup);
     registry::set_dword("HKCU", r"Software\AMD\DVR", "AntiLag", 1);
-    ok(&backup, "AMD Anti-Lag was requested. Confirm it in AMD Software if the game still feels delayed.")
+    if registry::get_dword("HKCU", r"Software\AMD\DVR", "AntiLag") == Some(1) {
+        ok(&backup, "AMD Anti-Lag is on.")
+    } else {
+        ok(&backup, "FPSTune could not confirm Anti-Lag. Open AMD Software, Gaming, Graphics, and turn Anti-Lag on.")
+    }
 }
 
 fn disable_fso(report: &ScanReport) -> FixResult {
@@ -457,7 +469,7 @@ fn repair_system_files() -> FixResult {
 }
 
 fn restart_pending() -> FixResult {
-    run("shutdown", "/r /t 20 /c RodTune needs a restart to finish a Windows update. Save your work.", 4000);
+    run("shutdown", "/r /t 20 /c FPSTune needs a restart to finish a Windows update. Save your work.", 4000);
     ok_msg("Windows will restart in 20 seconds. Save your work.", None, true)
 }
 

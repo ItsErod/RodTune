@@ -31,8 +31,9 @@ jobs:
       - name: Smoke helper API
         shell: pwsh
         run: |
-          $exe = Join-Path $pwd "helper-rs/target/release/RodTune-Helper.exe"
-          if (-not (Test-Path $exe)) { throw "RodTune-Helper.exe was not built." }
+          $product = Get-Content (Join-Path $pwd "product.json") -Raw | ConvertFrom-Json
+          $exe = Join-Path $pwd ("helper-rs/target/release/" + $product.exeName)
+          if (-not (Test-Path $exe)) { throw "$($product.exeName) was not built." }
           $proc = Start-Process -FilePath $exe -ArgumentList "--serve","--port","47821","--token","ci-token","--serve-ms","25000","--no-browser","--no-tray" -PassThru
           $ready = $false
           for ($i = 0; $i -lt 20; $i++) {

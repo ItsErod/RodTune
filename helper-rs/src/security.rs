@@ -6,7 +6,7 @@ pub fn origin_allowed(origin: Option<&str>) -> bool {
     let Some(origin) = origin.map(str::trim).filter(|s| !s.is_empty()) else {
         return false;
     };
-    if origin.eq_ignore_ascii_case(PRODUCTION_ORIGIN) {
+    if origin.eq_ignore_ascii_case(crate::PRODUCTION_ORIGIN) || origin.eq_ignore_ascii_case(crate::LEGACY_ORIGIN) {
         return true;
     }
     localhost_origin(origin)
@@ -71,6 +71,7 @@ mod tests {
 
     #[test]
     fn origin_allowlist() {
+        assert!(origin_allowed(Some("https://fpstune.erod.dev")));
         assert!(origin_allowed(Some("https://rodtune.erod.dev")));
         assert!(origin_allowed(Some("http://localhost:5173")));
         assert!(origin_allowed(Some("http://127.0.0.1:4173")));

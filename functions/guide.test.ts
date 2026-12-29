@@ -31,7 +31,7 @@ test("guide DM sends only the guide link", async () => {
       return new Response(JSON.stringify({ id: "chan" }), { status: 200 });
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as { content?: string };
-    assert.equal(body.content, "RodTune BIOS steps for curve on gigabyte: https://rodtune.erod.dev/g/curve?brand=gigabyte");
+    assert.equal(body.content, "FPSTune BIOS steps for curve on gigabyte: https://fpstune.erod.dev/g/curve?brand=gigabyte");
     return new Response("{}", { status: 200 });
   };
   const result = await sendGuideDm(

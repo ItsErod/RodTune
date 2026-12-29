@@ -52,10 +52,10 @@ pub fn overlay_match(process_name: &str) -> Option<(&'static str, &'static str, 
         ("amdrssrcext", "AMD overlay helper", "A small AMD overlay helper. Safe to close for this session if you tick it."),
         ("gamebar", "Xbox Game Bar overlay", "Xbox Game Bar overlay helper. Safe to close for this session if you tick it."),
         ("xboxgamebar", "Xbox Game Bar overlay", "Xbox Game Bar overlay helper. Safe to close for this session if you tick it."),
-        ("discord", "Discord", "Turn off Discord overlay and hardware acceleration in Settings. RodTune does not close Discord."),
-        ("overwolf", "Overwolf", "Overwolf is an app you use. RodTune does not close it."),
-        ("wallpaper64", "Wallpaper Engine", "Wallpaper Engine is an app you use. RodTune does not close it."),
-        ("wallpaper32", "Wallpaper Engine", "Wallpaper Engine is an app you use. RodTune does not close it."),
+        ("discord", "Discord", "Turn off Discord overlay and hardware acceleration in Settings. FPSTune does not close Discord."),
+        ("overwolf", "Overwolf", "Overwolf is an app you use. FPSTune does not close it."),
+        ("wallpaper64", "Wallpaper Engine", "Wallpaper Engine is an app you use. FPSTune does not close it."),
+        ("wallpaper32", "Wallpaper Engine", "Wallpaper Engine is an app you use. FPSTune does not close it."),
     ];
     for (token, name, note) in APPS {
         if hay.contains(token) {
@@ -174,7 +174,7 @@ pub const GAMES: &[GameInfo] = &[
         tokens: &["fortnite"],
         tips: &[
             "In Epic Games Launcher, open Fortnite, the three dots, Options, and turn Pre-download Streamed Assets on.",
-            "Clear saved game graphics with RodTune, then let DirectX 12 finish shader caching before judging stutter. Performance Mode is the fallback if DX12 still hitches.",
+            "Clear saved game graphics with FPSTune, then let DirectX 12 finish shader caching before judging stutter. Performance Mode is the fallback if DX12 still hitches.",
             "Use the highest refresh rate and turn off unused overlays.",
             "Keep Fortnite on an SSD.",
             "If this PC has a Realtek Gaming 2.5GbE adapter, update that NIC driver and disable Energy-Efficient Ethernet. That combination is a known Fortnite stutter fix.",

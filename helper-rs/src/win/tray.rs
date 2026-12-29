@@ -39,7 +39,7 @@ pub fn run(state: Arc<ServerState>) {
         let hwnd = CreateWindowExW(
             Default::default(),
             PCWSTR(class_name.as_ptr()),
-            PCWSTR(wide("RodTune").as_ptr()),
+            PCWSTR(wide(crate::brand::PRODUCT_NAME).as_ptr()),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -71,10 +71,10 @@ unsafe fn add_icon(hwnd: HWND, code: &str) {
         uID: 1,
         uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
         uCallbackMessage: TRAY_MSG,
-        hIcon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+        hIcon: load_tray_icon(),
         ..Default::default()
     };
-    let tip = format!("RodTune  code {code}");
+    let tip = format!("{}  code {code}", crate::brand::PRODUCT_NAME);
     for (i, ch) in tip.encode_utf16().take(127).enumerate() {
         data.szTip[i] = ch;
     }
@@ -127,7 +127,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 unsafe fn show_menu(hwnd: HWND) {
     let menu = CreatePopupMenu().unwrap_or(HMENU::default());
-    let _ = InsertMenuW(menu, 0, MF_STRING, ID_OPEN, PCWSTR(wide("Open RodTune").as_ptr()));
+    let open_label = format!("Open {}", crate::brand::PRODUCT_NAME);
+    let _ = InsertMenuW(menu, 0, MF_STRING, ID_OPEN, PCWSTR(wide(&open_label).as_ptr()));
     let _ = InsertMenuW(menu, 1, MF_STRING, ID_SCAN, PCWSTR(wide("Scan now").as_ptr()));
     let checked = if startup_enabled() { MF_CHECKED } else { MF_UNCHECKED };
     let _ = InsertMenuW(menu, 2, MF_STRING | checked, ID_STARTUP, PCWSTR(wide("Start with Windows").as_ptr()));
@@ -145,7 +146,7 @@ fn open_dashboard() {
             return;
         }
         let state = &*STATE_PTR;
-        let root = state.session.local_url.clone().unwrap_or_else(|| "https://rodtune.erod.dev/".into());
+        let root = state.session.local_url.clone().unwrap_or_else(|| format!("{}/", crate::brand::SITE_ORIGIN));
         let root = if root.ends_with('/') { root } else { format!("{root}/") };
         let url = format!("{root}?port={}&token={}&scan=1", state.session.port, state.session.token);
         open_url(&url);
@@ -161,6 +162,26 @@ fn toggle_startup() {
         registry::delete_value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", "RodTune");
     } else if let Ok(exe) = std::env::current_exe() {
         registry::set_string("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", "RodTune", &format!("\"{}\" --no-browser", exe.display()));
+    }
+}
+
+fn load_tray_icon() -> windows::Win32::UI::WindowsAndMessaging::HICON {
+    let bytes = include_bytes!("../../assets/app.ico");
+    let path = std::env::temp_dir().join("fpstune-tray.ico");
+    let _ = std::fs::write(&path, bytes);
+    let wide_path: Vec<u16> = path.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::LoadImageW(
+            None,
+            PCWSTR(wide_path.as_ptr()),
+            windows::Win32::UI::WindowsAndMessaging::IMAGE_ICON,
+            16,
+            16,
+            windows::Win32::UI::WindowsAndMessaging::LR_LOADFROMFILE,
+        )
+        .ok()
+        .map(|handle| windows::Win32::UI::WindowsAndMessaging::HICON(handle.0))
+        .unwrap_or_else(|| LoadIconW(None, IDI_APPLICATION).unwrap_or_default())
     }
 }
 

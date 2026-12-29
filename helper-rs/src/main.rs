@@ -16,7 +16,7 @@ fn main() {
     }
     #[cfg(not(windows))]
     {
-        eprintln!("RodTune Helper runs on Windows.");
+        eprintln!("FPSTune runs on Windows.");
         std::process::exit(1);
     }
 }
@@ -136,12 +136,12 @@ fn run_tray(args: &[String]) -> i32 {
         }
     }
     let Some(state) = bound else {
-        eprintln!("RodTune could not start.");
+        eprintln!("FPSTune could not start.");
         return 1;
     };
     let _ = update::check(true, false);
     if !options.no_browser {
-        let root = options.local_url.clone().unwrap_or_else(|| "https://rodtune.erod.dev/".into());
+        let root = options.local_url.clone().unwrap_or_else(|| format!("{}/", rodtune_helper::brand::SITE_ORIGIN));
         let root = if root.ends_with('/') { root } else { format!("{root}/") };
         rodtune_helper::win::process::open_url(&format!("{root}?port={}&token={}&scan=1", state.session.port, state.session.token));
     }

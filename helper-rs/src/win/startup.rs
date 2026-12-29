@@ -13,6 +13,10 @@ pub fn list() -> Vec<StartupApp> {
     add_run(&mut apps, "HKLM", r"Software\Microsoft\Windows\CurrentVersion\Run", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", "Run", true);
     add_run(&mut apps, "HKCU", r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32", "Run32", false);
     add_run(&mut apps, "HKLM", r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32", "Run32", true);
+    add_folder(&mut apps, &user_startup_folder(), "HKCU", "User Startup folder", false);
+    add_folder(&mut apps, r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp", "HKLM", "Common Startup folder", true);
+    add_logon_tasks(&mut apps);
+    add_store_tasks(&mut apps);
     apps.sort_by(|a, b| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()));
     apps.dedup_by(|a, b| a.id.eq_ignore_ascii_case(&b.id));
     apps
@@ -72,24 +76,184 @@ pub fn set_enabled(app: &StartupApp, enabled: bool) {
     if app.locked {
         return;
     }
+    if app.kind == "Task" {
+        let flag = if enabled { "/ENABLE" } else { "/DISABLE" };
+        let _ = run("schtasks", &format!("/Change /TN \"{}\" {flag}", app.value_name), 8000);
+        return;
+    }
+    if app.kind == "Store" {
+        let path = format!(
+            r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\{}\{}",
+            app.registry_path, app.value_name
+        );
+        registry::set_dword("HKCU", &path, "State", if enabled { 2 } else { 1 });
+        return;
+    }
     let value = if enabled { enabled_value() } else { disabled_value() };
     registry::set_binary(&app.hive, &app.approved_path, &app.approved_name, &value);
+}
+
+fn user_startup_folder() -> String {
+    let appdata = std::env::var("APPDATA").unwrap_or_default();
+    format!(r"{appdata}\Microsoft\Windows\Start Menu\Programs\Startup")
+}
+
+fn add_folder(apps: &mut Vec<StartupApp>, folder: &str, hive: &str, source: &str, admin: bool) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if file_name.eq_ignore_ascii_case("desktop.ini") || file_name.eq_ignore_ascii_case("thumbs.db") {
+            continue;
+        }
+        let approved = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
+        let approved_bytes = registry::get_binary(hive, approved, &file_name);
+        let display = file_name.trim_end_matches(".lnk").trim_end_matches(".url").to_string();
+        let mut app = StartupApp {
+            id: format!("folder:{hive}:{file_name}"),
+            display_name: display,
+            command: entry.path().to_string_lossy().into(),
+            location: source.into(),
+            source: source.into(),
+            hive: hive.into(),
+            registry_path: folder.into(),
+            value_name: file_name.clone(),
+            kind: "StartupFolder".into(),
+            approved_path: approved.into(),
+            approved_name: file_name,
+            enabled: !is_disabled(approved_bytes.as_deref()),
+            requires_admin: admin,
+            ..StartupApp::default()
+        };
+        classify(&mut app);
+        apps.push(app);
+    }
+}
+
+fn add_logon_tasks(apps: &mut Vec<StartupApp>) {
+    let root = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into())).join(r"System32\Tasks");
+    for file in walk_files(&root) {
+        let Ok(xml) = fs::read_to_string(&file) else { continue };
+        if !xml.to_ascii_lowercase().contains("logontrigger") {
+            continue;
+        }
+        let command = xml_tag(&xml, "Command").unwrap_or_default();
+        let enabled = !xml.to_ascii_lowercase().contains("<enabled>false</enabled>");
+        let rel = file.strip_prefix(&root).unwrap_or(&file);
+        let task_name = format!("\\{}", rel.to_string_lossy().replace('/', "\\"));
+        let display = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| task_name.clone());
+        let mut app = StartupApp {
+            id: format!("task:{task_name}"),
+            display_name: display,
+            command,
+            location: "Scheduled task".into(),
+            source: "Logon scheduled task".into(),
+            hive: "Task".into(),
+            registry_path: file.to_string_lossy().into(),
+            value_name: task_name,
+            kind: "Task".into(),
+            enabled,
+            requires_admin: true,
+            ..StartupApp::default()
+        };
+        classify(&mut app);
+        apps.push(app);
+    }
+}
+
+fn add_store_tasks(apps: &mut Vec<StartupApp>) {
+    let root = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
+    let packages = crate::win::process::powershell(
+        &format!("(Get-ChildItem 'HKCU:\\{root}' -ErrorAction SilentlyContinue).PSChildName"),
+        8000,
+    );
+    for package in packages.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        let tasks = crate::win::process::powershell(
+            &format!("(Get-ChildItem 'HKCU:\\{root}\\{package}' -ErrorAction SilentlyContinue).PSChildName"),
+            6000,
+        );
+        for task in tasks.lines().map(str::trim).filter(|s| !s.is_empty()) {
+            let path = format!(r"{root}\{package}\{task}");
+            let Some(state) = registry::get_dword("HKCU", &path, "State") else { continue };
+            let mut app = StartupApp {
+                id: format!("store:{package}:{task}"),
+                display_name: package.into(),
+                command: task.into(),
+                location: "Store startup task".into(),
+                source: "Store app startup task".into(),
+                hive: "HKCU".into(),
+                registry_path: package.into(),
+                value_name: task.into(),
+                kind: "Store".into(),
+                enabled: matches!(state, 2 | 4 | 5),
+                requires_admin: false,
+                ..StartupApp::default()
+            };
+            classify(&mut app);
+            apps.push(app);
+        }
+    }
+}
+
+fn classify(app: &mut StartupApp) {
+    app.is_protected = catalog::anti_cheat_protected(&format!("{} {}", app.display_name, app.command));
+    app.locked = app.is_protected || catalog::startup_locked(&app.display_name, &app.command, "");
+    if let Some(label) = catalog::startup_offender(&app.display_name, &app.command) {
+        app.display_name = label.into();
+        app.is_offender = !app.locked;
+    }
+    app.keep_by_default = app.locked || catalog::startup_keep_by_default(&app.display_name, &app.command, "");
+}
+
+fn xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)?;
+    Some(xml[start..start + end].trim().to_string())
+}
+
+fn walk_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files
 }
 
 pub fn capture() -> StartupSnapshot {
     let mut snapshot = StartupSnapshot { timestamp_utc: now_utc(), entries: Vec::new() };
     for app in list() {
-        let previous = registry::get_binary(&app.hive, &app.approved_path, &app.approved_name).map(|b| base64_encode(&b));
+        let previous = if app.kind == "Task" || app.kind == "Store" {
+            None
+        } else {
+            registry::get_binary(&app.hive, &app.approved_path, &app.approved_name).map(|b| base64_encode(&b))
+        };
         snapshot.entries.push(StartupSnapshotEntry {
             id: app.id,
             display_name: app.display_name,
-            kind: app.kind,
+            kind: app.kind.clone(),
             hive: app.hive,
             approved_path: app.approved_path,
             approved_name: app.approved_name,
             previous_approved_base64: previous,
             was_enabled: app.enabled,
-            ..StartupSnapshotEntry::default()
+            task_name: if app.kind == "Task" { app.value_name.clone() } else { String::new() },
+            store_package: if app.kind == "Store" { app.registry_path.clone() } else { String::new() },
+            store_task: if app.kind == "Store" { app.value_name.clone() } else { String::new() },
+            previous_store_state: if app.kind == "Store" {
+                registry::get_dword("HKCU", &format!(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\{}\{}", app.registry_path, app.value_name), "State").map(|v| v as i32)
+            } else {
+                None
+            },
         });
     }
     snapshot
@@ -107,6 +271,19 @@ pub fn load_snapshot() -> Option<StartupSnapshot> {
 
 pub fn restore(snapshot: &StartupSnapshot) {
     for entry in &snapshot.entries {
+        if entry.kind == "Task" {
+            let flag = if entry.was_enabled { "/ENABLE" } else { "/DISABLE" };
+            let _ = run("schtasks", &format!("/Change /TN \"{}\" {flag}", entry.task_name), 8000);
+            continue;
+        }
+        if entry.kind == "Store" {
+            let path = format!(
+                r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\{}\{}",
+                entry.store_package, entry.store_task
+            );
+            registry::set_dword("HKCU", &path, "State", entry.previous_store_state.unwrap_or(if entry.was_enabled { 2 } else { 1 }) as u32);
+            continue;
+        }
         if let Some(prev) = &entry.previous_approved_base64 {
             if let Some(bytes) = base64_decode(prev) {
                 registry::set_binary(&entry.hive, &entry.approved_path, &entry.approved_name, &bytes);

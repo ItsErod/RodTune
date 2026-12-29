@@ -65,33 +65,32 @@ export function StartupPanel({
   const onCount = groups.filter((g) => g.enabled).length;
 
   return (
-    <section id="startup-apps" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+    <section id="startup-apps" className="rt-card scroll-mt-6 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Startup apps</h2>
-          <p className="mt-1 text-sm text-zinc-500">Flip a switch to choose what starts with Windows. Changes apply right away and can be undone. Anti-cheat, drivers, and Windows Security stay locked.</p>
-          <p className="mt-1 text-xs text-zinc-500">{onCount} of {groups.length} on at startup</p>
+          <p className="mt-1 text-sm rt-muted">Flip a switch to choose what starts with Windows. Changes apply right away and can be undone. Anti-cheat, drivers, and Windows Security stay locked.</p>
+          <p className="mt-1 text-xs rt-muted">{onCount} of {groups.length} on at startup</p>
         </div>
-        <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
       </div>
-      <div className="mt-3 divide-y divide-zinc-900 rounded-lg border border-zinc-800">
+      <div className="mt-3 rounded-lg border" style={{ borderColor: "var(--card-border)" }}>
         {groups.map((group) => {
           const on = optimistic[group.key] ?? group.enabled;
           const isPending = !!pending[group.key];
           const details = [...group.sources, group.requiresAdmin ? "Needs admin" : "", group.locked ? "Locked for safety" : ""].filter(Boolean).join(" \u00b7 ");
           return (
-            <div key={group.key} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+            <div key={group.key} className="flex items-center justify-between gap-3 border-b px-3 py-2.5 text-sm last:border-b-0" style={{ borderColor: "var(--card-border)" }}>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-zinc-100">{group.name}</span>
-                  <span className={`text-xs ${on ? "text-emerald-400" : "text-zinc-500"}`}>{isPending ? "Saving..." : on ? "On" : "Off"}</span>
-                  {group.locked && <span className="rounded border border-zinc-700 px-1.5 text-[10px] uppercase tracking-wide text-zinc-400">Locked</span>}
+                  <span className="font-medium">{group.name}</span>
+                  <span className="text-xs rt-muted">{isPending ? "Saving..." : on ? "On" : "Off"}</span>
+                  {group.locked && <span className="rounded border px-1.5 text-[10px] uppercase tracking-wide rt-muted" style={{ borderColor: "var(--card-border)" }}>Locked</span>}
                 </div>
-                <button type="button" className="mt-0.5 text-[11px] text-zinc-600 underline decoration-dotted" onClick={() => setOpen((o) => ({ ...o, [group.key]: !o[group.key] }))} title={details}>
+                <button type="button" className="mt-0.5 text-[11px] rt-muted underline decoration-dotted" onClick={() => setOpen((o) => ({ ...o, [group.key]: !o[group.key] }))} title={details}>
                   Details
                 </button>
-                {open[group.key] && <p className="mt-0.5 text-[11px] text-zinc-500">{details}{group.apps.length > 1 ? ` \u00b7 ${group.apps.length} entries, switched together` : ""}</p>}
-                {errors[group.key] && <p className="mt-0.5 text-xs text-rose-400" role="alert">{errors[group.key]}</p>}
+                {open[group.key] && <p className="mt-0.5 text-[11px] rt-muted">{details}{group.apps.length > 1 ? ` \u00b7 ${group.apps.length} entries, switched together` : ""}</p>}
+                {errors[group.key] && <p className="mt-0.5 text-xs" style={{ color: "var(--danger)" }} role="alert">{errors[group.key]}</p>}
               </div>
               {group.locked ? (
                 <Switch on={on} pending={false} disabled label={`${group.name} is locked`} onFlip={() => undefined} />
@@ -101,10 +100,10 @@ export function StartupPanel({
             </div>
           );
         })}
-        {groups.length === 0 && <p className="px-3 py-3 text-sm text-zinc-500">No startup apps were found.</p>}
+        {groups.length === 0 && <p className="px-3 py-3 text-sm rt-muted">No startup apps were found.</p>}
       </div>
       <div className="mt-3">
-        <button className="rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy} onClick={onUndo}>Undo last change</button>
+        <button className="rt-btn rt-btn-ghost" disabled={busy} onClick={onUndo}>Undo last change</button>
       </div>
     </section>
   );
@@ -127,17 +126,16 @@ export function OverlayPanel({
 }) {
   const selected = new Set(closeNames);
   return (
-    <section id="overlays" className="scroll-mt-6 rounded-xl border border-zinc-800 bg-zinc-950 p-5">
+    <section id="overlays" className="rt-card scroll-mt-6 p-5">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Overlays and background hogs</h2>
-          <p className="mt-1 text-sm text-zinc-500">Tick "I use this, keep it" for apps you want running. Kept apps stop costing points and stay remembered. Nothing is closed unless you tick a dedicated overlay helper. Discord, Steam, launchers, browsers, and other user apps are never closed.</p>
+          <h2 className="text-lg font-semibold">Overlays and background apps</h2>
+          <p className="mt-1 text-sm rt-muted">Tick "I use this, keep it" for apps you want running. Kept apps stop costing points and stay remembered. Nothing is closed unless you tick a dedicated overlay helper. Discord, Steam, launchers, browsers, and other user apps are never closed.</p>
         </div>
-        <a className="text-xs text-zinc-500 underline" href="#top">Back to top</a>
       </div>
       <div className="mt-3 space-y-2">
         {overlays.map((overlay) => (
-          <div key={overlay.processName} className="flex flex-col gap-1 rounded-lg border border-zinc-800 p-3 text-sm text-zinc-300 md:flex-row md:items-start md:justify-between">
+          <div key={overlay.processName} className="flex flex-col gap-1 rounded-lg border p-3 text-sm md:flex-row md:items-start md:justify-between" style={{ borderColor: "var(--card-border)" }}>
             <div>
               {overlay.canClose ? (
                 <label className="flex items-start gap-2">
@@ -146,16 +144,15 @@ export function OverlayPanel({
                     checked={selected.has(overlay.processName)}
                     onChange={(event) => onCloseChange(event.target.checked ? [...closeNames, overlay.processName] : closeNames.filter((name) => name !== overlay.processName))}
                   />
-                  <span><span className="font-medium text-zinc-100">{overlay.name}</span>: {overlay.note}</span>
+                  <span><span className="font-medium">{overlay.name}</span>: {overlay.note}</span>
                 </label>
               ) : (
                 <p>
-                  <span className="font-medium text-zinc-100">{overlay.name}</span>: {overlay.note}
-                  {overlay.processName.toLowerCase().startsWith("discord") && <> <a className="underline" href="#guide-discord">Open Discord guide</a></>}
+                  <span className="font-medium">{overlay.name}</span>: {overlay.note}
                 </p>
               )}
             </div>
-            <label className="flex shrink-0 items-center gap-2 text-xs text-zinc-300">
+            <label className="flex shrink-0 items-center gap-2 text-xs">
               <input
                 type="checkbox"
                 checked={!!overlay.kept}
@@ -167,7 +164,7 @@ export function OverlayPanel({
           </div>
         ))}
       </div>
-      <button className="mt-3 rounded-lg border border-zinc-700 px-4 py-2 text-sm" disabled={busy || closeNames.length === 0} onClick={onClose}>Close ticked overlay helpers</button>
+      <button className="rt-btn mt-3" disabled={busy || closeNames.length === 0} onClick={onClose}>Close ticked overlay helpers</button>
     </section>
   );
 }

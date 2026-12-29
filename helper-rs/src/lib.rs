@@ -1,7 +1,8 @@
-//! Portable RodTune helper logic. Windows scanning and fixes live behind cfg(windows).
+//! Portable FPSTune helper logic. Windows scanning and fixes live behind cfg(windows).
 
 pub mod analyzer;
 pub mod bios;
+pub mod brand;
 pub mod catalog;
 pub mod commands;
 pub mod crash;
@@ -19,5 +20,6 @@ pub mod update;
 pub mod win;
 
 pub const VERSION: &str = "2.0.0";
-pub const PRODUCTION_ORIGIN: &str = "https://rodtune.erod.dev";
+pub const PRODUCTION_ORIGIN: &str = brand::SITE_ORIGIN;
+pub const LEGACY_ORIGIN: &str = "https://rodtune.erod.dev";
 pub const DEFAULT_PORT: u16 = 47821;

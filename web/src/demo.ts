@@ -60,8 +60,8 @@ export const demoReport: ScanReport = {
       category: "Display",
       fpsImpact: "High",
       recommended: true,
-      plainTitle: "Turn up your monitor speed",
-      plainSummary: "Your monitor is set to 60 Hz, but it can run at 240 Hz.",
+      plainTitle: "Use LG ULTRAGEAR+'s full speed",
+      plainSummary: "LG ULTRAGEAR+ is set to 60 Hz, but it can run at 240 Hz.",
       jargonHint: "Refresh rate, how often the screen redraws"
     },
     {
@@ -177,7 +177,7 @@ export const demoReport: ScanReport = {
   ],
   overlays: [
     { name: "NVIDIA overlay helper", processName: "NVIDIA Overlay", note: "A small NVIDIA overlay helper. Safe to close for this session if you tick it.", safeToClose: true, canClose: true },
-    { name: "Discord", processName: "Discord", note: "RodTune does not close Discord.", safeToClose: false, canClose: false, guideOnly: true }
+    { name: "Discord", processName: "Discord", note: "FPSTune does not close Discord.", safeToClose: false, canClose: false, guideOnly: true }
   ],
   thermals: { gpuCelsius: 42, cpuCelsius: null, gpuSource: "demo", cpuSource: "N/A" },
   network: { adapterName: "Ethernet", adapterType: "Ethernet", linkSpeed: "1000 Mbps", dnsServers: ["1.1.1.1"], dnsLabel: "Cloudflare", energyEfficientEthernetEnabled: false },
@@ -206,7 +206,7 @@ export const demoReport: ScanReport = {
         section: "audit",
         plainTitle: "Windows search is not working",
         plainSummary: "The search box may open blank or do nothing.",
-        guideSteps: ["Tap Fix. RodTune restarts search.", "If search is still blank, restart the PC."]
+        guideSteps: ["Tap Fix. FPSTune restarts search.", "If search is still blank, restart the PC."]
       }
     ],
     passed: [

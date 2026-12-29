@@ -73,7 +73,7 @@ pub const COMMANDS: &[AllowedCommand] = &[
         jargon_hint: "SearchHost, the search window",
         needs_admin: true,
         section: "audit",
-        confirm: "Fix Windows search now? RodTune will restart search and the taskbar. Changes can be undone.",
+        confirm: "Fix Windows search now? FPSTune will restart search and the taskbar. Changes can be undone.",
     },
     AllowedCommand {
         id: "rebuild-search-index",

@@ -1,0 +1,8 @@
+{
+  "name": "FPSTune",
+  "exeName": "FPSTune.exe",
+  "siteOrigin": "https://fpstune.erod.dev",
+  "legacySiteOrigin": "https://rodtune.erod.dev",
+  "downloadUrl": "https://github.com/ItsErod/RodTune/releases/latest/download/FPSTune.exe",
+  "legacyDownloadUrl": "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe"
+}

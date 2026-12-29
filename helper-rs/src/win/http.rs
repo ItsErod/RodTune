@@ -63,7 +63,7 @@ fn handle(mut request: Request, state: Arc<ServerState>) {
     }
     if let Some(origin) = origin.as_deref() {
         if !security::origin_allowed(Some(origin)) {
-            let _ = request.respond(json_response(403, json!({"error": "This page is not allowed to talk to RodTune."}), Some(origin), private_network));
+            let _ = request.respond(json_response(403, json!({"error": "This page is not allowed to talk to FPSTune."}), Some(origin), private_network));
             return;
         }
     }
@@ -78,7 +78,7 @@ fn handle(mut request: Request, state: Arc<ServerState>) {
         let _ = request.respond(json_response(200, json!({
             "ok": true,
             "port": state.session.port,
-            "name": "RodTune",
+            "name": crate::brand::PRODUCT_NAME,
             "version": update.current_version,
             "latestVersion": update.latest_version,
             "updateState": update.state,
@@ -103,7 +103,7 @@ fn handle(mut request: Request, state: Arc<ServerState>) {
     }
 
     if !authorized(&request, &url, &state.session.token) {
-        let _ = request.respond(json_response(401, json!({"error": "RodTune needs the pairing code or a fresh open from the tray icon."}), origin.as_deref(), private_network));
+        let _ = request.respond(json_response(401, json!({"error": "FPSTune needs the pairing code or a fresh open from the tray icon."}), origin.as_deref(), private_network));
         return;
     }
 
@@ -132,13 +132,19 @@ fn route(path: &str, method: &Method, url: &str, body: &str, state: &ServerState
                 "detectedName": name,
                 "nameSource": source,
                 "savedName": crate::win::load_saved_name(),
-                "discordUserId": uid
+                "discordUserId": uid,
+                "theme": crate::win::load_theme()
             }))
         }
         ("/api/identity", Method::Post) => {
             let parsed: Value = serde_json::from_str(body).unwrap_or(json!({}));
-            crate::win::save_name(parsed.get("displayName").and_then(|v| v.as_str()).unwrap_or(""));
-            (200, json!({"ok": true, "savedName": crate::win::load_saved_name()}))
+            if let Some(name) = parsed.get("displayName").and_then(|v| v.as_str()) {
+                crate::win::save_name(name);
+            }
+            if let Some(theme) = parsed.get("theme").and_then(|v| v.as_str()) {
+                crate::win::save_theme(theme);
+            }
+            (200, json!({"ok": true, "savedName": crate::win::load_saved_name(), "theme": crate::win::load_theme()}))
         }
         ("/api/fix", Method::Post) => {
             let parsed: Value = serde_json::from_str(body).unwrap_or(json!({}));
@@ -186,7 +192,7 @@ fn route(path: &str, method: &Method, url: &str, body: &str, state: &ServerState
             } else {
                 match backup::latest() {
                     Some(record) => restore_maybe_elevate(&record),
-                    None => FixResult { success: false, message: "No RodTune backup was found.".into(), ..Default::default() },
+                    None => FixResult { success: false, message: "No FPSTune backup was found.".into(), ..Default::default() },
                 }
             };
             end(state);
@@ -340,7 +346,7 @@ fn route(path: &str, method: &Method, url: &str, body: &str, state: &ServerState
         }
         ("/api/cleanup", Method::Post) => {
             state.quit.store(true, Ordering::SeqCst);
-            (200, json!({"ok": true, "message": "RodTune is closing. Your history and undo backups stay."}))
+            (200, json!({"ok": true, "message": "FPSTune is closing. Your history and undo backups stay."}))
         }
         _ => (404, json!({"error": "Not found."})),
     }

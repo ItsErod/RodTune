@@ -28,26 +28,30 @@ function Test-GhRelease {
     }
 }
 
+$product = Get-Content (Join-Path $root "product.json") -Raw | ConvertFrom-Json
+$exeName = [string]$product.exeName
+$cargoBin = [System.IO.Path]::GetFileNameWithoutExtension($exeName)
+
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    throw "RodTune helper builds need the Rust toolchain. Install it from https://rustup.rs and reopen PowerShell."
+    throw "$($product.name) helper builds need the Rust toolchain. Install it from https://rustup.rs and reopen PowerShell."
 }
 
 Write-Host "Using $(rustc --version)"
 Invoke-Native cargo test --manifest-path helper-rs/Cargo.toml
 Invoke-Native cargo build --manifest-path helper-rs/Cargo.toml --release
 
-$built = Join-Path $root "helper-rs\target\release\RodTune-Helper.exe"
+$built = Join-Path $root "helper-rs\target\release\$exeName"
 if (-not (Test-Path $built)) {
-    throw "RodTune-Helper.exe was not produced."
+    throw "$exeName was not produced."
 }
 
 $publish = Join-Path $root "publish"
 New-Item -ItemType Directory -Force -Path $publish | Out-Null
-$exe = Join-Path $publish "RodTune-Helper.exe"
+$exe = Join-Path $publish $exeName
 Copy-Item $built $exe -Force
 
 $hash = Get-FileHash -Algorithm SHA256 $exe
-$shaFile = Join-Path $publish "RodTune-Helper.exe.sha256"
+$shaFile = Join-Path $publish "$exeName.sha256"
 [System.IO.File]::WriteAllText($shaFile, $hash.Hash.ToUpperInvariant())
 Write-Host "Output: $exe"
 Write-Host "SHA256: $($hash.Hash)"

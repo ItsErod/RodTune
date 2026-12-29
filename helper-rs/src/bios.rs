@@ -94,9 +94,9 @@ pub fn guide_body(topic: &str, brand: &str) -> String {
             "msi" => "Press F7. Open OC, Advanced CPU Configuration, AMD Overclocking, Precision Boost Overdrive, Curve Optimizer.",
             "gigabyte" => "Press F2. Open Tweaker or Settings, AMD Overclocking, Precision Boost Overdrive, Curve Optimizer.",
             "asrock" => "Open Advanced, AMD Overclocking, Precision Boost Overdrive, Curve Optimizer.",
-            _ => "If AMD Overclocking is visible, open Precision Boost Overdrive and Curve Optimizer. Many OEM BIOS menus hide it. RodTune will not change this for you. A milder start is about -15.",
+            _ => "If AMD Overclocking is visible, open Precision Boost Overdrive and Curve Optimizer. Many OEM BIOS menus hide it. FPSTune will not change this for you. A milder start is about -15.",
         },
-        "fans" => "Open the fan or Q-Fan, Smart Fan, or hardware monitor page. Set a smoother curve so the CPU is not stuck at a high idle temperature. RodTune does not write fan firmware.",
+        "fans" => "Open the fan or Q-Fan, Smart Fan, or hardware monitor page. Set a smoother curve so the CPU is not stuck at a high idle temperature. FPSTune does not write fan firmware.",
         _ => "",
     };
     if steps.is_empty() {

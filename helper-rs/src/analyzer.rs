@@ -91,6 +91,8 @@ fn analyze_power(report: &mut ScanReport) {
         );
         f.fps_impact = "High".into();
         f.recommended = true;
+        f.plain_title = "Give your games full power".into();
+        f.plain_summary = "Windows is on a balanced power plan, which can hold the PC back.".into();
         report.findings.push(f);
     } else {
         report.findings.push(good("power-plan-ok", "Power plan", &format!("Current plan: {}.", hw.power_plan_name), "CPU"));
@@ -269,6 +271,8 @@ fn analyze_monitors(report: &mut ScanReport) {
             );
             f.fps_impact = "High".into();
             f.recommended = true;
+            f.plain_title = format!("Use {}'s full speed", monitor.name);
+            f.plain_summary = format!("{} is set to {} Hz, but it can run at {} Hz.", monitor.name, monitor.current_hz, monitor.max_hz);
             f.jargon_hint = "Refresh rate, how often the screen redraws".into();
             report.findings.push(f);
         } else if monitor.current_hz > 0 {
@@ -392,7 +396,7 @@ fn analyze_windows(report: &mut ScanReport) {
         report.findings.push(f);
     }
     if win.fullscreen_optimizations_on == Some(true) {
-        let mut f = finding("fso", "Fullscreen optimizations are on for detected games", "Fullscreen optimizations can add latency in some games. RodTune can turn them off per game and undo later.", FindingSeverity::Info, FixKind::DisableFullscreenOptimizations, "Windows");
+        let mut f = finding("fso", "Fullscreen optimizations are on for detected games", "Fullscreen optimizations can add latency in some games. FPSTune can turn them off per game and undo later.", FindingSeverity::Info, FixKind::DisableFullscreenOptimizations, "Windows");
         f.fps_impact = "Low".into();
         f.jargon_hint = "Fullscreen optimizations, Windows fullscreen helper".into();
         report.findings.push(f);
@@ -522,7 +526,7 @@ fn analyze_thermals(report: &mut ScanReport) {
         }
     }
     if report.thermals.gpu_celsius.is_none() && report.thermals.cpu_celsius.is_none() {
-        report.findings.push(finding("temps-na", "Temperatures were not readable", "RodTune shows N/A when Windows blocks CPU temperature without a driver.", FindingSeverity::Info, FixKind::None, "Thermals"));
+        report.findings.push(finding("temps-na", "Temperatures were not readable", "FPSTune shows N/A when Windows blocks CPU temperature without a driver.", FindingSeverity::Info, FixKind::None, "Thermals"));
     }
 }
 
@@ -580,7 +584,7 @@ fn analyze_uptime(report: &mut ScanReport) {
 fn analyze_display_stability(report: &mut ScanReport) {
     let stability = report.display_stability.clone();
     if !stability.readable {
-        report.findings.push(finding("display-stability-na", "Display driver history could not be read", "RodTune could not read the Windows System event log for the last 14 days.", FindingSeverity::Info, FixKind::None, "Display"));
+        report.findings.push(finding("display-stability-na", "Display driver history could not be read", "FPSTune could not read the Windows System event log for the last 14 days.", FindingSeverity::Info, FixKind::None, "Display"));
         return;
     }
     if stability.driver_hang_count() > 0 {
@@ -603,7 +607,7 @@ fn analyze_tune(report: &mut ScanReport) {
     report.findings.push(finding(
         "vbs",
         if report.tune.memory_integrity_enabled == Some(true) { "Memory Integrity is on" } else { "VBS and Memory Integrity" },
-        "RodTune does not turn Memory Integrity off.",
+        "FPSTune does not turn Memory Integrity off.",
         FindingSeverity::Good,
         FixKind::None,
         "Windows",
@@ -628,7 +632,7 @@ fn analyze_tune(report: &mut ScanReport) {
         report.findings.push(f);
     }
     if !report.overlays.is_empty() {
-        report.findings.push(finding("stop-hogs", "Overlay helpers are running", "Tick dedicated overlay helpers if you want RodTune to close them. Discord, Steam, and other apps you use are never closed.", FindingSeverity::Info, FixKind::None, "Windows"));
+        report.findings.push(finding("stop-hogs", "Overlay helpers are running", "Tick dedicated overlay helpers if you want FPSTune to close them. Discord, Steam, and other apps you use are never closed.", FindingSeverity::Info, FixKind::None, "Windows"));
     }
 }
 
@@ -715,7 +719,7 @@ fn build_audit(report: &ScanReport, search: Option<&WindowsSearchSnapshot>, inpu
             let mut f = finding("audit-search", "Windows search is not working right", &assessment.summary, FindingSeverity::ActionNeeded, FixKind::RepairWindowsSearch, "Audit");
             f.requires_admin = true;
             f.guide_steps = vec![
-                "Tap Fix. RodTune restarts search and reinstalls the search window.".into(),
+                "Tap Fix. FPSTune restarts search and reinstalls the search window.".into(),
                 "If search is still blank, restart the PC.".into(),
             ];
             push_problem(f);
@@ -824,7 +828,7 @@ fn build_audit(report: &ScanReport, search: Option<&WindowsSearchSnapshot>, inpu
         push_ok("audit-time-ok", "Clock sync");
     }
     if input.system_files_hint == Some(false) {
-        let mut f = finding("audit-sfc", "Windows system files may be damaged", "RodTune can run the Windows file checker and image repair.", FindingSeverity::Warning, FixKind::RepairSystemFiles, "Audit");
+        let mut f = finding("audit-sfc", "Windows system files may be damaged", "FPSTune can run the Windows file checker and image repair.", FindingSeverity::Warning, FixKind::RepairSystemFiles, "Audit");
         f.requires_admin = true;
         f.jargon_hint = "SFC and DISM, Windows file repair".into();
         push_problem(f);

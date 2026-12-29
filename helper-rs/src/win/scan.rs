@@ -503,6 +503,13 @@ fn scan_games(report: &mut ScanReport) {
                         if let Ok(text) = fs::read_to_string(entry.path()) {
                             if let Some(game_name) = text.split("\"name\"").nth(1) {
                                 try_add_game(&mut found, game_name, &lib.path, report);
+                                if let Some(info) = catalog::match_game(game_name) {
+                                    if let Some(game) = found.get_mut(info.id) {
+                                        if game.exe_path.is_empty() {
+                                            game.exe_path = find_game_exe(&lib.path, &text, info.id);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -532,8 +539,62 @@ fn try_add_game(found: &mut std::collections::BTreeMap<String, DetectedGame>, te
         drive_letter: drive,
         media_type: media.clone(),
         on_hdd: media.eq_ignore_ascii_case("HDD"),
-        exe_path: String::new(),
+        exe_path: find_exe_near(path, info.id),
     });
+}
+
+fn find_game_exe(steamapps: &str, manifest: &str, game_id: &str) -> String {
+    let install = manifest.split("\"installdir\"").nth(1).and_then(|rest| {
+        let start = rest.find('"')? + 1;
+        let end = rest[start..].find('"')?;
+        Some(rest[start..start + end].to_string())
+    });
+    if let Some(dir) = install {
+        let folder = PathBuf::from(steamapps).join("common").join(dir);
+        let found = find_exe_near(&folder.to_string_lossy(), game_id);
+        if !found.is_empty() {
+            return found;
+        }
+    }
+    String::new()
+}
+
+fn find_exe_near(path: &str, game_id: &str) -> String {
+    let hints: &[&str] = match game_id {
+        "valorant" => &["VALORANT-Win64-Shipping.exe", "VALORANT.exe"],
+        "fortnite" => &["FortniteClient-Win64-Shipping.exe"],
+        "cs2" => &["cs2.exe"],
+        "apex" => &["r5apex.exe"],
+        "overwatch" => &["Overwatch.exe"],
+        "battlefield" => &["bf2042.exe", "BF2042.exe"],
+        "cod" => &["cod.exe", "ModernWarfare.exe"],
+        _ => &[],
+    };
+    let root = Path::new(path);
+    if !root.exists() {
+        return String::new();
+    }
+    let mut stack = vec![root.to_path_buf()];
+    let mut depth_guard = 0;
+    while let Some(dir) = stack.pop() {
+        depth_guard += 1;
+        if depth_guard > 80 {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+                continue;
+            }
+            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if hints.iter().any(|hint| name.eq_ignore_ascii_case(hint)) {
+                return p.to_string_lossy().into();
+            }
+        }
+    }
+    String::new()
 }
 
 fn scan_pcie(report: &mut ScanReport) {

@@ -1,9 +1,9 @@
 import { deliverReport, validateAndSanitize, type ReportEnv } from "../reportShared";
 
-const ALLOWED_ORIGINS = [/^https:\/\/rodtune\.erod\.dev$/i, /^http:\/\/localhost(:\d+)?$/i, /^http:\/\/127\.0\.0\.1(:\d+)?$/i];
+const ALLOWED_ORIGINS = [/^https:\/\/fpstune\.erod\.dev$/i, /^https:\/\/rodtune\.erod\.dev$/i, /^http:\/\/localhost(:\d+)?$/i, /^http:\/\/127\.0\.0\.1(:\d+)?$/i];
 
 function corsHeaders(origin: string | null): HeadersInit {
-  const allowed = origin && ALLOWED_ORIGINS.some((pattern) => pattern.test(origin)) ? origin : "https://rodtune.erod.dev";
+  const allowed = origin && ALLOWED_ORIGINS.some((pattern) => pattern.test(origin)) ? origin : "https://fpstune.erod.dev";
   return {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Methods": "POST, OPTIONS",

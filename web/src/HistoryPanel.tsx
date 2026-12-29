@@ -27,7 +27,7 @@ export function HistoryPanel({
             <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">Scan history</p>
             <h2 className="mt-1 text-lg font-semibold">Every scan from this PC</h2>
             <p className="mt-2 max-w-2xl text-sm text-zinc-400">
-              RodTune saves a sanitized copy of each scan so you can come back later with no account. History is saved even when auto-send to Erod is off. Done and Clean Up keeps the per-PC history key and Undo backups.
+              FPSTune saves a sanitized copy of each scan so you can come back later with no account. History is saved even when auto-send to Erod is off. Done and Clean Up keeps the per-PC history key and Undo backups.
             </p>
           </div>
           {onDelete && (

@@ -62,13 +62,13 @@ export function biosSteps(topic: string, brand: string): string {
     : topic === "rebar"
       ? "Enable Above 4G Decoding and Resizable BAR if the menu shows them."
       : topic === "curve" || topic === "pbo"
-        ? "If AMD Overclocking is visible, open Precision Boost Overdrive and Curve Optimizer. RodTune will not change this. A milder start is about -15."
+        ? "If AMD Overclocking is visible, open Precision Boost Overdrive and Curve Optimizer. FPSTune will not change this. A milder start is about -15."
         : topic === "fans"
           ? "Open the fan or hardware monitor page and set a smoother curve."
           : topic === "svm"
-            ? "Find SVM, AMD-V, or Intel Virtualization. RodTune does not change it."
+            ? "Find SVM, AMD-V, or Intel Virtualization. FPSTune does not change it."
             : topic === "ftpm"
-              ? "Find fTPM or PTT. RodTune does not change it."
+              ? "Find fTPM or PTT. FPSTune does not change it."
               : "Download the BIOS for this exact board from the manufacturer and use that board's flash tool.";
   return `Enter BIOS with ${key}. ${specific || fallback} Save and reboot. ${TRICK}`;
 }

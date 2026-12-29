@@ -2,13 +2,13 @@
 name = "rodtune-helper"
 version = "2.0.0"
 edition = "2021"
-description = "RodTune local helper for Windows gaming PCs"
+description = "FPSTune local helper for Windows gaming PCs"
 authors = ["Erod"]
 license = "MIT"
 publish = false
 
 [[bin]]
-name = "RodTune-Helper"
+name = "FPSTune"
 path = "src/main.rs"
 
 [lib]

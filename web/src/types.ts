@@ -267,6 +267,7 @@ export interface HelperIdentity {
   nameSource: string;
   savedName?: string | null;
   discordUserId?: string | null;
+  theme?: string | null;
 }
 
 export interface SiteConfig {

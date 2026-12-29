@@ -21,7 +21,7 @@ pub fn last_status() -> UpdateStatus {
         current_version: VERSION.into(),
         latest_version: None,
         state: "unknown".into(),
-        message: "RodTune has not checked for an update yet.".into(),
+        message: "FPSTune has not checked for an update yet.".into(),
     })
 }
 
@@ -33,7 +33,7 @@ pub fn check(allow_install: bool, busy: bool) -> UpdateStatus {
         message: String::new(),
     };
     let response = ureq::get(update::LATEST_RELEASE_API)
-        .set("User-Agent", "RodTune")
+        .set("User-Agent", "FPSTune")
         .set("Accept", "application/vnd.github+json")
         .timeout(std::time::Duration::from_secs(4))
         .call();
@@ -59,21 +59,21 @@ pub fn check(allow_install: bool, busy: bool) -> UpdateStatus {
     status.latest_version = Some(tag.trim_start_matches(['v', 'V']).to_string());
     if !update::is_newer(VERSION, status.latest_version.as_deref().unwrap_or("")) {
         status.state = "current".into();
-        status.message = "RodTune is up to date.".into();
+        status.message = "FPSTune is up to date.".into();
         store(status.clone());
         return status;
     }
     status.state = "available".into();
-    status.message = format!("A newer RodTune ({}) is ready.", status.latest_version.clone().unwrap_or_default());
+    status.message = format!("A newer FPSTune ({}) is ready.", status.latest_version.clone().unwrap_or_default());
     if !allow_install || busy {
         if busy {
-            status.message = "A newer RodTune is ready after the current scan or fix finishes.".into();
+            status.message = "A newer FPSTune is ready after the current scan or fix finishes.".into();
         }
         store(status.clone());
         return status;
     }
-    let exe_url = find_asset(&doc, "RodTune-Helper.exe");
-    let hash_url = find_asset(&doc, "RodTune-Helper.exe.sha256");
+    let exe_url = find_asset(&doc, crate::brand::EXE_FILE_NAME).or_else(|| find_asset(&doc, "RodTune-Helper.exe"));
+    let hash_url = find_asset(&doc, crate::brand::EXE_HASH_FILE_NAME).or_else(|| find_asset(&doc, "RodTune-Helper.exe.sha256"));
     let (Some(exe_url), Some(hash_url)) = (exe_url, hash_url) else {
         status.state = "failed".into();
         status.message = "The latest release is missing a helper download or hash file.".into();
@@ -88,7 +88,7 @@ pub fn check(allow_install: bool, busy: bool) -> UpdateStatus {
     }
     if download_and_swap(&exe_url, &hash_url) {
         status.state = "restarting".into();
-        status.message = format!("Updating RodTune to {}.", status.latest_version.clone().unwrap_or_default());
+        status.message = format!("Updating FPSTune to {}.", status.latest_version.clone().unwrap_or_default());
     } else {
         status.state = "failed".into();
         status.message = "The update failed. Still running the current version.".into();
@@ -143,7 +143,7 @@ fn download_bytes(url: &str) -> Option<Vec<u8>> {
     if !update::is_allowed_download_url(url) {
         return None;
     }
-    let response = ureq::get(url).set("User-Agent", "RodTune").timeout(std::time::Duration::from_secs(30)).call().ok()?;
+    let response = ureq::get(url).set("User-Agent", "FPSTune").timeout(std::time::Duration::from_secs(30)).call().ok()?;
     let mut bytes = Vec::new();
     response.into_reader().read_to_end(&mut bytes).ok()?;
     Some(bytes)

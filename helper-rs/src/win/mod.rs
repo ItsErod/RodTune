@@ -41,6 +41,17 @@ pub fn load_saved_name() -> Option<String> {
     crate::names::clean_name(Some(name.trim()))
 }
 
+pub fn load_theme() -> Option<String> {
+    let text = std::fs::read_to_string(local_root().join("theme.txt")).ok()?;
+    let theme = text.trim().to_string();
+    if theme.is_empty() { None } else { Some(theme) }
+}
+
+pub fn save_theme(theme: &str) {
+    let _ = std::fs::create_dir_all(local_root());
+    let _ = std::fs::write(local_root().join("theme.txt"), theme.trim());
+}
+
 pub fn save_name(name: &str) {
     let root = local_root();
     let _ = std::fs::create_dir_all(&root);

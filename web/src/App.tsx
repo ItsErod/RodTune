@@ -5,6 +5,7 @@ import {
   applyFix,
   checkHelperUpdate,
   cleanupHelper,
+  closeOverlayHelpers,
   findHelperPort,
   jobStatus,
   listBackups,
@@ -16,14 +17,21 @@ import {
   pingHelper,
   runCommand,
   saveHelperName,
+  saveHelperTheme,
   saveHistoryScan,
+  saveOverlayKeep,
   scanPc,
   sendReport,
+  toggleStartup,
   undoBackup,
+  undoStartupApply,
   type HelperTarget
 } from "./api";
 import { BackgroundFx } from "./BackgroundFx";
 import { BiosModal } from "./BiosModal";
+import { DOWNLOAD_URL, PRODUCT_NAME } from "./brand";
+import { Intro, introSeen } from "./Intro";
+import { SpeedGauge } from "./SpeedGauge";
 import { friendlySummary, friendlyTitle, impactLabel, jargonLine, scoreWord } from "./copy";
 import { demoHistory, demoReport } from "./demo";
 import {
@@ -52,13 +60,14 @@ import { ramSpeedText } from "./ramSpeed";
 import { buildReportPayload, fixName, severityRank } from "./report";
 import { prefersReducedMotion } from "./scanProgress";
 import { ScoreRing } from "./ScoreRing";
+import { OverlayPanel, StartupPanel } from "./StartupPanel";
 import { applyTheme, loadTheme, saveTheme, THEMES, type ThemeId } from "./theme";
 import type { BackupItem, Finding, HelperCommand, HistoryScan, ScanReport, SiteConfig } from "./types";
 
 const defaultConfig: SiteConfig = {
   autoSendReport: true,
   reportEndpoint: "/api/report",
-  helperDownloadUrl: "https://github.com/ItsErod/RodTune/releases/latest/download/RodTune-Helper.exe",
+  helperDownloadUrl: DOWNLOAD_URL,
   discordClientId: "1585326949662859286",
   historyEndpoint: "/api/history",
   adminEndpoint: "/api/admin",
@@ -86,7 +95,7 @@ export default function App() {
   const [demoMode, setDemoMode] = useState(false);
   const [target, setTarget] = useState<HelperTarget | null>(null);
   const [report, setReport] = useState<ScanReport | null>(null);
-  const [status, setStatus] = useState("Open RodTune on this PC, or try Demo Mode.");
+  const [status, setStatus] = useState("Open FPSTune on this PC, or try Demo Mode.");
   const [busy, setBusy] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [nameSource, setNameSource] = useState("");
@@ -102,6 +111,11 @@ export default function App() {
   const [beforeScore, setBeforeScore] = useState<number | null>(null);
   const [biosTopic, setBiosTopic] = useState<string | null>(null);
   const [autoSend, setAutoSend] = useState(true);
+  const [showIntro, setShowIntro] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("intro") === "1" || (!introSeen() && params.get("skipIntro") !== "1");
+  });
+  const [overlayClose, setOverlayClose] = useState<string[]>([]);
   const urlTokenRef = useRef<string | null>(null);
   const connectLock = useRef(false);
 
@@ -196,6 +210,10 @@ export default function App() {
       setDisplayName(name);
       setNameSource(identity.savedName ? "Saved on this PC" : identity.nameSource);
       rememberName(identity.historyKey, name);
+      if (identity.theme === "neon" || identity.theme === "minimal" || identity.theme === "glass" || identity.theme === "retro" || identity.theme === "bold") {
+        setTheme(identity.theme);
+        saveTheme(identity.theme);
+      }
       try {
         setCommands(await listCommands(next));
         setBackups(await listBackups(next));
@@ -406,21 +424,99 @@ export default function App() {
     }
   }
 
+  async function onStartupToggle(ids: string[], enabled: boolean) {
+    if (demoMode && report) {
+      setReport({
+        ...report,
+        startupApps: report.startupApps.map((app) => ids.includes(app.id) ? { ...app, enabled } : app)
+      });
+      return { ok: true };
+    }
+    if (!target) return { ok: false, message: "Connect FPSTune first." };
+    for (const id of ids) {
+      const result = await toggleStartup(target, id, enabled);
+      if (!result.success) return { ok: false, message: result.message };
+    }
+    await runScan(target, displayName, historyKey);
+    return { ok: true };
+  }
+
+  async function onStartupUndo() {
+    if (demoMode) {
+      setReport(structuredClone(demoReport));
+      setStatus("Demo startup changes were put back.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await undoStartupApply(target);
+      setStatus(result.message);
+      await runScan(target, displayName, historyKey);
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Undo did not finish."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onOverlayKeep(processName: string, kept: boolean) {
+    if (!report) return;
+    const next = {
+      ...report,
+      overlays: (report.overlays ?? []).map((overlay) => overlay.processName === processName ? { ...overlay, kept } : overlay)
+    };
+    setReport(next);
+    if (demoMode || !target) return;
+    const keepNames = (next.overlays ?? []).filter((overlay) => overlay.kept).map((overlay) => overlay.processName);
+    try {
+      await saveOverlayKeep(target, keepNames);
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Could not save that keep choice."));
+    }
+  }
+
+  async function onOverlayClose() {
+    if (demoMode && report) {
+      setReport({
+        ...report,
+        overlays: (report.overlays ?? []).filter((overlay) => !overlayClose.includes(overlay.processName) || !overlay.canClose)
+      });
+      setOverlayClose([]);
+      setStatus("Demo overlay helpers were closed.");
+      return;
+    }
+    if (!target) return;
+    setBusy(true);
+    try {
+      const result = await closeOverlayHelpers(target, overlayClose);
+      setStatus(result.message);
+      setOverlayClose([]);
+      await runScan(target, displayName, historyKey);
+    } catch (error) {
+      setStatus(friendlyHelperStatus(error, "Could not close those helpers."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function chooseTheme(next: ThemeId) {
     setTheme(next);
     saveTheme(next);
+    if (target) void saveHelperTheme(target, next).catch(() => undefined);
   }
 
   const connected = Boolean(target) || demoMode;
 
   return (
-    <div className={"rt-shell retro-scanlines"}>
+    <div className={"rt-shell retro-scanlines theme-" + theme}>
+      <AnimatePresence>{showIntro && <Intro onDone={() => setShowIntro(false)} />}</AnimatePresence>
       <BackgroundFx theme={theme} />
       <div className="rt-app mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-5 md:flex-row md:gap-5">
         <aside className="rt-card mb-4 w-full p-4 md:mb-0 md:w-56">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl" style={{ background: "var(--accent)", color: "var(--accent-text)" }}>R</span>
-            <strong>RodTune</strong>
+            <img src="/icon-32.png" alt="" width="32" height="32" className="brand-icon" />
+            <strong className="wordmark"><span className="word-fps">FPS</span><span className="word-tune">Tune</span></strong>
           </div>
           <nav className="mt-5 grid gap-1 text-sm">
             {([
@@ -437,7 +533,7 @@ export default function App() {
         </aside>
 
         <main className="min-w-0 flex-1">
-          <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <header className="mb-4 flex flex-wrap items-center justify-end gap-3">
             <div className="theme-picker" aria-label="Theme picker">
               {THEMES.map((item) => (
                 <button
@@ -463,7 +559,7 @@ export default function App() {
                 <h1 className="text-3xl font-semibold">Getting to know your PC.</h1>
                 <p className="mt-2 rt-muted">This only takes a moment.</p>
                 <div className="mt-6 grid gap-6 md:grid-cols-[180px_1fr]">
-                  <ScoreRing value={scanPercent} label="Checking" />
+                  <SpeedGauge value={scanPercent} label="Checking" />
                   <div>
                     <p className="font-semibold">Here's what we're checking</p>
                     <ul className="mt-3 space-y-2">
@@ -502,11 +598,11 @@ export default function App() {
               <motion.section key="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="grid gap-4 md:grid-cols-2">
                 <div className="rt-card p-5">
                   <h1 className="text-3xl font-semibold">Let's make your games faster.</h1>
-                  <p className="mt-3 rt-muted">Open RodTune on this PC. It stays in the tray, scans when you click it, and walks you through easy fixes.</p>
-                  <a className="rt-btn mt-4 inline-flex" href={config.helperDownloadUrl}>Download RodTune</a>
+                  <p className="mt-3 rt-muted">Open {PRODUCT_NAME} on this PC. It stays in the tray, scans when you click it, and walks you through easy fixes.</p>
+                  <a className="rt-btn mt-4 inline-flex" href={config.helperDownloadUrl}>Download {PRODUCT_NAME}</a>
                 </div>
                 <div className="rt-card p-5">
-                  <h2 className="text-lg font-semibold">{helperReachable ? "RodTune is open" : HELPER_MISSING_TITLE}</h2>
+                  <h2 className="text-lg font-semibold">{helperReachable ? PRODUCT_NAME + " is open" : HELPER_MISSING_TITLE}</h2>
                   <p className="mt-2 text-sm rt-muted">If this page does not connect, enter the 6-letter code from the tray icon.</p>
                   <div className="mt-4 flex gap-2">
                     <input className="w-28 rounded-xl border px-3 py-2 uppercase" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} maxLength={6} value={pairingCode} onChange={(event) => setPairingCode(event.target.value.toUpperCase())} placeholder="ABC123" />
@@ -519,7 +615,7 @@ export default function App() {
 
             {stage === "idle" && view === "dashboard" && connected && report && (
               <motion.div key="dash" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-                <section className="rt-card p-5" style={{ background: "var(--hero)" }}>
+                <section className="rt-card hero-card p-5" style={{ background: "var(--hero)" }}>
                   <div className="grid gap-4 md:grid-cols-[160px_1fr_auto] md:items-center">
                     <ScoreRing value={report.healthScore} label={scoreWord(report.healthScore)} />
                     <div className="hero-copy">
@@ -567,6 +663,26 @@ export default function App() {
                       ))}
                     </div>
                   </section>
+                )}
+
+                {(report.startupApps?.length ?? 0) > 0 && (
+                  <StartupPanel
+                    apps={report.startupApps}
+                    busy={busy}
+                    onToggle={onStartupToggle}
+                    onUndo={() => void onStartupUndo()}
+                  />
+                )}
+
+                {(report.overlays?.length ?? 0) > 0 && (
+                  <OverlayPanel
+                    overlays={report.overlays ?? []}
+                    closeNames={overlayClose}
+                    busy={busy}
+                    onCloseChange={setOverlayClose}
+                    onClose={() => void onOverlayClose()}
+                    onKeepChange={(processName, kept) => void onOverlayKeep(processName, kept)}
+                  />
                 )}
               </motion.div>
             )}
@@ -656,7 +772,10 @@ export default function App() {
                     ))}
                   </div>
                 )}
-                <button className="rt-btn rt-btn-ghost" disabled={!target || busy} onClick={() => target && void cleanupHelper(target, false).then(() => { setTarget(null); setReport(null); clearHelperSession(window.sessionStorage); setStatus("RodTune closed. Your history stays."); })}>Quit RodTune</button>
+                <button className="rt-btn rt-btn-ghost" onClick={() => setShowIntro(true)}>Replay intro</button>
+                {target && (
+                  <button className="rt-btn rt-btn-ghost" disabled={busy} onClick={() => void cleanupHelper(target, false).then(() => { setTarget(null); setReport(null); clearHelperSession(window.sessionStorage); setStatus(PRODUCT_NAME + " closed. Your history stays."); })}>Quit {PRODUCT_NAME}</button>
+                )}
               </section>
             )}
           </AnimatePresence>

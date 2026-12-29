@@ -1,30 +1,35 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { prefersReducedMotion } from "./scanProgress";
 
 export function ScoreRing({ value, label, size = 132 }: { value: number; label?: string; size?: number }) {
   const radius = 46;
   const circ = 2 * Math.PI * radius;
-  const offset = circ - (Math.max(0, Math.min(100, value)) / 100) * circ;
+  const clamped = Math.max(0, Math.min(100, value));
+  const offset = circ - (clamped / 100) * circ;
   const reduced = prefersReducedMotion();
-  const [shown, setShown] = useState(reduced ? value : 0);
+  const [shown, setShown] = useState(reduced ? clamped : 0);
+  const shownRef = useRef(shown);
   useEffect(() => {
     if (reduced) {
-      setShown(value);
+      shownRef.current = clamped;
+      setShown(clamped);
       return;
     }
     let frame = 0;
     const start = performance.now();
-    const from = shown;
+    const from = shownRef.current;
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / 900);
       const eased = 1 - Math.pow(1 - t, 3);
-      setShown(from + (value - from) * eased);
+      const next = Math.max(0, Math.min(100, from + (clamped - from) * eased));
+      shownRef.current = next;
+      setShown(next);
       if (t < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [value, reduced]);
+  }, [clamped, reduced]);
   return (
     <div className="flex flex-col items-center">
       <svg width={size} height={size} viewBox="0 0 120 120" aria-label={label || `Score ${value}`}>
@@ -44,7 +49,7 @@ export function ScoreRing({ value, label, size = 132 }: { value: number; label?:
           transform="rotate(-90 60 60)"
         />
         <circle cx="60" cy="60" r={radius} fill="none" stroke="var(--ring-2)" strokeWidth="3" strokeDasharray={`${circ * 0.18} ${circ}`} opacity="0.7" transform="rotate(-90 60 60)" />
-        <text x="60" y="66" textAnchor="middle" fill="var(--text)" fontSize="24" fontWeight="700">{Math.round(shown)}</text>
+        <text x="60" y="66" textAnchor="middle" fill="var(--text)" fontSize="24" fontWeight="700">{Math.round(Math.max(0, Math.min(100, shown)))}</text>
       </svg>
       {label && <p className="mt-1 text-sm rt-muted">{label}</p>}
     </div>

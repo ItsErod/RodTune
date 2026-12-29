@@ -522,6 +522,10 @@ export default function App() {
 
   const connected = Boolean(target) || demoMode;
   const quietStatus = status === HELPER_MISSING_STATUS || status === "Open FPSTune on this PC, or try Demo Mode.";
+  const openView = (next: typeof view) => {
+    setView(next);
+    if (stage === "success") setStage("idle");
+  };
 
   return (
     <div className={"rt-shell retro-scanlines theme-" + theme}>
@@ -535,7 +539,7 @@ export default function App() {
           </div>
           <nav className="rt-nav" aria-label="Main">
             {NAV_ITEMS.map((item) => (
-              <button key={item.id} className={"rt-nav-btn " + (view === item.id ? "rt-btn" : "rt-btn-ghost")} onClick={() => setView(item.id)}>
+              <button key={item.id} className={"rt-nav-btn " + (view === item.id ? "rt-btn" : "rt-btn-ghost")} onClick={() => openView(item.id)}>
                 <NavIcon d={item.icon} />
                 {item.label}
               </button>
@@ -566,13 +570,13 @@ export default function App() {
                 ))}
               </div>
               <button className="rt-btn rt-btn-ghost" onClick={() => setShowDetails((open) => !open)}>{showDetails ? "Hide details" : "Show details"}</button>
-              {connected && <button className="rt-btn" disabled={busy} onClick={() => void runScan()}>Scan again</button>}
+              {connected && stage !== "scan" && <button className="rt-btn" disabled={busy} onClick={() => void runScan()}>Scan again</button>}
             </div>
           </header>
 
           <AnimatePresence>
             {stage === "scan" && (
-              <motion.section key="scan" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rt-card rt-card-pad">
+              <motion.section key="scan" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="rt-card rt-card-pad scan-card">
                 <h1 className="text-3xl font-semibold">Getting to know your PC.</h1>
                 <p className="mt-2 rt-muted">This only takes a moment.</p>
                 <div className="mt-6 grid gap-6 md:grid-cols-[180px_1fr]">
@@ -581,8 +585,8 @@ export default function App() {
                     <p className="font-semibold">Here's what we're checking</p>
                     <ul className="mt-3 space-y-2">
                       {SCAN_STEPS.map((step, index) => (
-                        <li key={step} className="flex items-center gap-2 text-sm">
-                          <span>{index < scanStep ? "Done" : index === scanStep ? "Now" : "Next"}</span>
+                        <li key={step} className="scan-step text-sm">
+                          <span className="scan-step-state">{index < scanStep ? "Done" : index === scanStep ? "Now" : "Next"}</span>
                           <span>{step}</span>
                         </li>
                       ))}
@@ -604,7 +608,7 @@ export default function App() {
                   <span className="text-2xl">→</span>
                   <ScoreRing value={report.healthScore} label={scoreWord(report.healthScore)} size={120} />
                 </div>
-                <div className="mt-6 flex justify-center gap-2">
+                <div className="success-actions mt-6 flex justify-center gap-2">
                   <button className="rt-btn" onClick={() => setStage("idle")}>Back to my PC</button>
                   <button className="rt-btn rt-btn-ghost" onClick={() => void onUndo()}>Undo these changes</button>
                 </div>
@@ -795,12 +799,12 @@ export default function App() {
                 <h1 className="text-2xl font-semibold">Settings</h1>
                 <label className="block">
                   Your name or Discord handle
-                  <input className="mt-1 w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={displayName} onChange={(event) => {
+                  <input className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={displayName} onChange={(event) => {
                     setDisplayName(event.target.value);
                     rememberName(historyKey, event.target.value);
                     if (target) void saveHelperName(target, event.target.value);
                   }} />
-                  {nameSource && <span className="mt-1 block text-xs rt-muted">Filled from {nameSource}.</span>}
+                  {nameSource && <span className="mt-1 block text-sm rt-muted">Filled from {nameSource}.</span>}
                 </label>
                 {showDetails && report && (
                   <div className="text-sm rt-muted">
@@ -843,7 +847,7 @@ export default function App() {
       </div>
       <nav className="rt-tabbar" aria-label="Main">
         {NAV_ITEMS.map((item) => (
-          <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => setView(item.id)}>
+          <button key={item.id} aria-current={view === item.id ? "page" : undefined} onClick={() => openView(item.id)}>
             <NavIcon d={item.icon} />
             {item.short}
           </button>

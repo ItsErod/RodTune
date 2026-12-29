@@ -34,7 +34,7 @@ jobs:
           $product = Get-Content (Join-Path $pwd "product.json") -Raw | ConvertFrom-Json
           $exe = Join-Path $pwd ("helper-rs/target/release/" + $product.exeName)
           if (-not (Test-Path $exe)) { throw "$($product.exeName) was not built." }
-          $proc = Start-Process -FilePath $exe -ArgumentList "--serve","--port","47821","--token","ci-token","--serve-ms","25000","--no-browser","--no-tray" -PassThru
+          $proc = Start-Process -FilePath $exe -ArgumentList "--serve","--port","47821","--token","ci-token","--serve-ms","120000","--no-browser","--no-tray" -PassThru
           $ready = $false
           for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Seconds 1

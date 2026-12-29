@@ -20,19 +20,19 @@ export function HistoryPanel({
   const diffs = left && right ? diffScans(left, right) : [];
 
   return (
-    <section className="space-y-4">
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-        <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+    <section className="rt-stack">
+      <div className="rt-card rt-card-pad">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-zinc-500">Scan history</p>
-            <h2 className="mt-1 text-lg font-semibold">Every scan from this PC</h2>
-            <p className="mt-2 max-w-2xl text-sm text-zinc-400">
+            <p className="text-sm uppercase tracking-[0.18em] rt-muted">Scan history</p>
+            <h2 className="mt-1 text-2xl font-semibold">Every scan from this PC</h2>
+            <p className="mt-3 max-w-2xl rt-muted">
               FPSTune saves a sanitized copy of each scan so you can come back later with no account. History is saved even when auto-send to Erod is off. Done and Clean Up keeps the per-PC history key and Undo backups.
             </p>
           </div>
           {onDelete && (
             <button
-              className="rounded-lg border border-rose-500/60 px-4 py-2 text-sm text-rose-200"
+              className="rt-btn rt-btn-ghost"
               onClick={() => {
                 if (window.confirm("Delete every saved scan for this PC? This cannot be undone.")) onDelete();
               }}
@@ -41,48 +41,48 @@ export function HistoryPanel({
             </button>
           )}
         </div>
-        {demoMode && <p className="mt-3 text-sm text-amber-300">Demo Mode is showing sample history, not a real PC.</p>}
+        {demoMode && <p className="mt-4 rt-muted">Demo Mode is showing sample history, not a real PC.</p>}
       </div>
 
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-        <h3 className="text-base font-semibold">Score trend</h3>
+      <div className="rt-card rt-card-pad">
+        <h3 className="text-lg font-semibold">Score trend</h3>
         <ScoreChart scans={ordered} />
       </div>
 
-      <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-        <h3 className="text-base font-semibold">Timeline</h3>
-        <div className="mt-3 space-y-3">
+      <div className="rt-card rt-card-pad">
+        <h3 className="text-lg font-semibold">Timeline</h3>
+        <div className="mt-4 grid gap-3">
           {newestFirst.map((scan) => (
-            <div key={scan.id} className="rounded-lg border border-zinc-800 p-3 text-sm text-zinc-300">
-              <p className="font-medium text-zinc-100">{formatWhen(scan.scannedAt)} · {scan.healthScore}/100 ({scan.healthGrade})</p>
-              <p className="mt-1 text-zinc-400">{scan.payload.cpu} · {scan.payload.gpu}</p>
-              <p className="mt-1 text-zinc-500">{scan.payload.issues[0] || "No top issue saved."}</p>
+            <div key={scan.id} className="rounded-2xl border p-4" style={{ borderColor: "var(--card-border)" }}>
+              <p className="font-medium">{formatWhen(scan.scannedAt)} · {scan.healthScore}/100 ({scan.healthGrade})</p>
+              <p className="mt-1 rt-muted">{scan.payload.cpu} · {scan.payload.gpu}</p>
+              <p className="mt-1 rt-muted">{scan.payload.issues[0] || "No top issue saved."}</p>
               {scan.payload.appliedFixes.length > 0 && <p className="mt-1">Applied: {scan.payload.appliedFixes.join("; ")}</p>}
               {(scan.payload.undoneFixes?.length ?? 0) > 0 && <p className="mt-1">Undone: {scan.payload.undoneFixes?.join("; ")}</p>}
             </div>
           ))}
-          {newestFirst.length === 0 && <p className="text-sm text-zinc-500">No scans saved yet.</p>}
+          {newestFirst.length === 0 && <p className="rt-muted">No scans saved yet.</p>}
         </div>
       </div>
 
       {newestFirst.length >= 2 && left && right && (
-        <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-5">
-          <h3 className="text-base font-semibold">Compare two scans</h3>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <label className="text-sm text-zinc-300">
+        <div className="rt-card rt-card-pad">
+          <h3 className="text-lg font-semibold">Compare two scans</h3>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <label>
               Earlier scan
-              <select className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={left.id} onChange={(event) => setLeftId(event.target.value)}>
+              <select className="mt-2 w-full rounded-xl border px-3 py-3" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={left.id} onChange={(event) => setLeftId(event.target.value)}>
                 {newestFirst.map((scan) => <option key={scan.id} value={scan.id}>{formatWhen(scan.scannedAt)} · {scan.healthScore}</option>)}
               </select>
             </label>
-            <label className="text-sm text-zinc-300">
+            <label>
               Later scan
-              <select className="mt-1 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2" value={right.id} onChange={(event) => setRightId(event.target.value)}>
+              <select className="mt-2 w-full rounded-xl border px-3 py-3" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={right.id} onChange={(event) => setRightId(event.target.value)}>
                 {newestFirst.map((scan) => <option key={scan.id} value={scan.id}>{formatWhen(scan.scannedAt)} · {scan.healthScore}</option>)}
               </select>
             </label>
           </div>
-          <ul className="mt-3 space-y-1 text-sm text-zinc-300">
+          <ul className="mt-4 grid gap-2">
             {diffs.map((line) => <li key={line}>{line}</li>)}
           </ul>
         </div>
@@ -93,7 +93,7 @@ export function HistoryPanel({
 
 export function ScoreChart({ scans }: { scans: HistoryScan[] }) {
   if (scans.length === 0) {
-    return <p className="mt-3 text-sm text-zinc-500">Scan this PC to start a score trend.</p>;
+    return <p className="mt-3 rt-muted">Scan this PC to start a score trend.</p>;
   }
 
   const width = 560;
@@ -109,12 +109,12 @@ export function ScoreChart({ scans }: { scans: HistoryScan[] }) {
 
   return (
     <svg className="mt-3 w-full" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Health score trend">
-      <polyline fill="none" stroke="#f4f4f5" strokeWidth="3" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
+      <polyline fill="none" stroke="var(--text)" strokeWidth="3" points={points.map((point) => `${point.x},${point.y}`).join(" ")} />
       {points.map(({ x, y, scan }) => (
         <g key={scan.id}>
-          <circle cx={x} cy={y} r="4" fill="#f4f4f5" />
-          <text x={x} y={y - 8} textAnchor="middle" fill="#f4f4f5" fontSize="11">{scan.healthScore}</text>
-          <text x={x} y={height - 12} textAnchor="middle" fill="#a1a1aa" fontSize="10">{shortDate(scan.scannedAt)}</text>
+          <circle cx={x} cy={y} r="4" fill="var(--accent)" />
+          <text x={x} y={y - 8} textAnchor="middle" fill="var(--text)" fontSize="14">{scan.healthScore}</text>
+          <text x={x} y={height - 12} textAnchor="middle" fill="var(--muted)" fontSize="14">{shortDate(scan.scannedAt)}</text>
         </g>
       ))}
     </svg>

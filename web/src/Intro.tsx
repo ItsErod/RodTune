@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { PRODUCT_NAME } from "./brand";
 import { prefersReducedMotion } from "./scanProgress";
-import { SpeedGauge } from "./SpeedGauge";
+import { SpeedGauge, type GaugeHandle } from "./SpeedGauge";
 
 const FLAG = "fpstune.intro.seen";
 
@@ -25,9 +25,11 @@ export function markIntroSeen() {
 export function Intro({ onDone }: { onDone: () => void }) {
   const reduced = prefersReducedMotion();
   const [phase, setPhase] = useState<"sweep" | "rev" | "brand">("sweep");
-  const [gauge, setGauge] = useState(reduced ? 100 : 0);
-  const [fps, setFps] = useState(reduced ? 240 : 0);
   const [leaving, setLeaving] = useState(false);
+  const gaugeRef = useRef<GaugeHandle | null>(null);
+  const fpsRef = useRef<HTMLParagraphElement | null>(null);
+  const leavingRef = useRef(false);
+  const phaseRef = useRef(phase);
 
   useEffect(() => {
     if (reduced) {
@@ -38,18 +40,23 @@ export function Intro({ onDone }: { onDone: () => void }) {
     let frame = 0;
     const tick = (now: number) => {
       const t = now - start;
+      let nextPhase: "sweep" | "rev" | "brand" = "brand";
+      let gauge = 100;
+      let fps = 240;
       if (t < 1400) {
-        setPhase("sweep");
-        setGauge(Math.min(72, (t / 1400) * 72));
-        setFps(Math.round((t / 1400) * 144));
+        nextPhase = "sweep";
+        gauge = Math.min(72, (t / 1400) * 72);
+        fps = Math.round((t / 1400) * 144);
       } else if (t < 2400) {
-        setPhase("rev");
-        setGauge(72 + ((t - 1400) / 1000) * 28);
-        setFps(144 + Math.round(((t - 1400) / 1000) * 96));
-      } else {
-        setPhase("brand");
-        setGauge(100);
-        setFps(240);
+        nextPhase = "rev";
+        gauge = 72 + ((t - 1400) / 1000) * 28;
+        fps = 144 + Math.round(((t - 1400) / 1000) * 96);
+      }
+      gaugeRef.current?.set(gauge);
+      if (fpsRef.current) fpsRef.current.textContent = fps + " FPS";
+      if (phaseRef.current !== nextPhase) {
+        phaseRef.current = nextPhase;
+        setPhase(nextPhase);
       }
       if (t < 3200) frame = requestAnimationFrame(tick);
       else finish();
@@ -59,7 +66,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
   }, [reduced]);
 
   function finish() {
-    if (leaving) return;
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     markIntroSeen();
     setLeaving(true);
     window.setTimeout(onDone, reduced ? 0 : 180);
@@ -70,8 +78,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
       {!leaving && (
         <>
           <button className="rt-btn rt-btn-ghost intro-skip" onClick={finish}>Skip</button>
-          <SpeedGauge value={gauge} size={220} rev={phase === "rev"} />
-          <p className="intro-fps">{fps} FPS</p>
+          <SpeedGauge ref={gaugeRef} value={reduced ? 100 : 0} size={220} rev={phase === "rev"} />
+          <p ref={fpsRef} className="intro-fps">{reduced ? "240 FPS" : "0 FPS"}</p>
           <AnimatePresence>
             {phase === "brand" && (
               <motion.div className="intro-wordmark" initial={{ opacity: 0, scale: 0.86, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }} transition={{ type: "spring", stiffness: 260, damping: 18 }}>

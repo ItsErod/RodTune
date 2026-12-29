@@ -5,16 +5,23 @@ import { SCAN_STAGES, prefersReducedMotion, stageForElapsed, waitingPercent } fr
 export type ScanProgressState = "running" | "finishing" | null;
 
 export function ScanProgressBar({ state }: { state: ScanProgressState }) {
-  const [elapsed, setElapsed] = useState(0);
+  const [stage, setStage] = useState(0);
   const startRef = useRef(0);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const percentRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
     if (state !== "running") return;
     startRef.current = performance.now();
-    setElapsed(0);
+    setStage(0);
     let frame = 0;
     const tick = () => {
-      setElapsed(performance.now() - startRef.current);
+      const elapsed = performance.now() - startRef.current;
+      const percent = Math.min(92, waitingPercent(elapsed));
+      if (fillRef.current) fillRef.current.style.transform = `scaleX(${percent / 100})`;
+      if (percentRef.current) percentRef.current.textContent = Math.round(percent) + "%";
+      const nextStage = stageForElapsed(elapsed);
+      setStage((current) => current === nextStage ? current : nextStage);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -22,9 +29,9 @@ export function ScanProgressBar({ state }: { state: ScanProgressState }) {
   }, [state]);
 
   const done = state === "finishing";
-  const stage = done ? SCAN_STAGES.length - 1 : stageForElapsed(elapsed);
-  const percent = done ? 100 : Math.min(92, waitingPercent(elapsed));
-  const label = done ? "Scan complete" : SCAN_STAGES[stage].label;
+  const shownStage = done ? SCAN_STAGES.length - 1 : stage;
+  const percent = done ? 100 : 0;
+  const label = done ? "Scan complete" : SCAN_STAGES[shownStage].label;
 
   return (
     <AnimatePresence>
@@ -49,10 +56,10 @@ export function ScanProgressBar({ state }: { state: ScanProgressState }) {
                   </motion.span>
                 </AnimatePresence>
               </span>
-              <span className="scan-percent tabular-nums">{Math.round(percent)}%</span>
+              <span ref={percentRef} className="scan-percent tabular-nums">{Math.round(percent)}%</span>
             </div>
             <div className="scan-track" aria-hidden="true">
-              <div className={`scan-fill ${done ? "scan-fill-done" : ""}`} style={{ transform: `scaleX(${percent / 100})` }}>
+              <div ref={fillRef} className={`scan-fill ${done ? "scan-fill-done" : ""}`} style={{ transform: `scaleX(${percent / 100})` }}>
                 <span className="scan-shimmer" />
                 <span className="scan-head" />
               </div>
@@ -60,7 +67,7 @@ export function ScanProgressBar({ state }: { state: ScanProgressState }) {
             <ol className="scan-steps" aria-hidden="true">
               {SCAN_STAGES.slice(1).map((item, index) => {
                 const realIndex = index + 1;
-                const stepState = done || realIndex < stage ? "done" : realIndex === stage ? "active" : "todo";
+                const stepState = done || realIndex < shownStage ? "done" : realIndex === shownStage ? "active" : "todo";
                 return (
                   <li key={item.label} className={`scan-step scan-step-${stepState}`}>
                     {item.label.replace("Reading ", "").replace("Checking ", "").replace("Measuring ", "").replace("Saving ", "Saving ")}
@@ -76,10 +83,13 @@ export function ScanProgressBar({ state }: { state: ScanProgressState }) {
 }
 
 export function CountUp({ value }: { value: number }) {
-  const [shown, setShown] = useState(prefersReducedMotion() ? value : 0);
+  const ref = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
+    const paint = (next: number) => {
+      if (ref.current) ref.current.textContent = String(next);
+    };
     if (prefersReducedMotion()) {
-      setShown(value);
+      paint(value);
       return;
     }
     let frame = 0;
@@ -88,11 +98,11 @@ export function CountUp({ value }: { value: number }) {
     const tick = (now: number) => {
       const t = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - t, 3);
-      setShown(Math.round(value * eased));
+      paint(Math.round(value * eased));
       if (t < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [value]);
-  return <>{shown}</>;
+  return <span ref={ref}>{prefersReducedMotion() ? value : 0}</span>;
 }

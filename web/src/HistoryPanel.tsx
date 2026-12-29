@@ -61,7 +61,12 @@ export function HistoryPanel({
               {(scan.payload.undoneFixes?.length ?? 0) > 0 && <p className="mt-1">Undone: {scan.payload.undoneFixes?.join("; ")}</p>}
             </div>
           ))}
-          {newestFirst.length === 0 && <p className="rt-muted">No scans saved yet.</p>}
+          {newestFirst.length === 0 && (
+            <div className="empty-state">
+              <h3>No scans saved yet</h3>
+              <p className="rt-muted">Run a scan and this PC's score trend will show up here.</p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -93,7 +98,12 @@ export function HistoryPanel({
 
 export function ScoreChart({ scans }: { scans: HistoryScan[] }) {
   if (scans.length === 0) {
-    return <p className="mt-3 rt-muted">Scan this PC to start a score trend.</p>;
+    return (
+      <div className="empty-state mt-3">
+        <h3>No score trend yet</h3>
+        <p className="rt-muted">Scan this PC to start a score trend.</p>
+      </div>
+    );
   }
 
   const width = 560;

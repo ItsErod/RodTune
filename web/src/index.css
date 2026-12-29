@@ -7,7 +7,7 @@
   --bg-2: #10182b;
   --text: #f4f7ff;
   --muted: #93a0b8;
-  --card: rgba(12, 18, 34, 0.82);
+  --card: rgba(12, 18, 34, 0.94);
   --card-border: rgba(56, 189, 248, 0.18);
   --accent: #22d3ee;
   --accent-2: #e879f9;
@@ -17,7 +17,7 @@
   --danger: #fb7185;
   --radius: 18px;
   --radius-sm: 12px;
-  --blur: 16px;
+  --blur: 0px;
   --shadow: 0 18px 50px -28px rgba(34, 211, 238, 0.55);
   --font: "Segoe UI", Inter, system-ui, sans-serif;
   --hero: linear-gradient(135deg, rgba(34, 211, 238, 0.16), rgba(232, 121, 249, 0.12));
@@ -59,7 +59,7 @@
   --bg-2: rgba(255, 255, 255, 0.42);
   --text: #1e1b4b;
   --muted: #5b5678;
-  --card: rgba(255, 255, 255, 0.46);
+  --card: rgba(255, 255, 255, 0.78);
   --card-border: rgba(255, 255, 255, 0.7);
   --accent: #7c3aed;
   --accent-2: #06b6d4;
@@ -69,7 +69,7 @@
   --danger: #e11d48;
   --radius: 24px;
   --radius-sm: 16px;
-  --blur: 22px;
+  --blur: 8px;
   --shadow: 0 20px 50px -28px rgba(124, 58, 237, 0.45);
   --font: "Segoe UI", Inter, system-ui, sans-serif;
   --hero: rgba(255, 255, 255, 0.38);
@@ -149,7 +149,7 @@ body {
   line-height: 1.5;
   background: var(--bg);
   color: var(--text);
-  transition: background 280ms ease, color 280ms ease;
+  transition: none;
 }
 
 :root {
@@ -456,12 +456,33 @@ input[type="checkbox"] {
 }
 
 .rt-card {
+  position: relative;
   background: var(--card);
   border: 1px solid var(--card-border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  backdrop-filter: blur(var(--blur));
-  transition: transform 180ms ease, border-color 180ms ease, box-shadow 220ms ease, background 280ms ease;
+  box-shadow: none;
+  contain: paint;
+  transition: transform 180ms ease, border-color 180ms ease, background 280ms ease;
+}
+
+[data-theme="glass"] .rt-card {
+  backdrop-filter: blur(8px);
+}
+
+html[data-smooth="1"] .rt-card,
+html[data-smooth="1"][data-theme="glass"] .rt-card {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+html[data-smooth="1"] .rt-bg,
+html[data-smooth="1"] .skeleton,
+html[data-smooth="1"] .intro-rev .speed-gauge {
+  animation: none;
+}
+
+html[data-smooth="1"] .rt-bg {
+  display: none;
 }
 
 .rt-card:hover {
@@ -478,12 +499,11 @@ input[type="checkbox"] {
   font-weight: 700;
   font-size: 15px;
   cursor: pointer;
-  transition: transform 140ms ease, box-shadow 180ms ease, filter 140ms ease;
+  transition: transform 140ms ease, filter 140ms ease;
 }
 
 .rt-btn:hover:not(:disabled) {
-  transform: translateY(-1px) scale(1.02);
-  box-shadow: 0 10px 24px -12px var(--accent);
+  transform: translateY(-1px);
 }
 
 .rt-btn:active:not(:disabled) {
@@ -563,8 +583,12 @@ input[type="checkbox"] {
   100% { transform: translate(-1px, 1px); }
 }
 
-.rt-card { transform-style: preserve-3d; }
-.rt-card:hover { transform: translateY(-2px) rotateX(1.2deg); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), var(--shadow); }
+.rt-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 45%, var(--card-border)); }
+.speed-gauge-idle .speed-gauge-value { font-size: 1.15rem; letter-spacing: 0.02em; }
+.empty-state { display: grid; gap: 8px; }
+.empty-state h2, .empty-state h3 { margin: 0; font-size: 1.2rem; }
+.empty-state p { margin: 0; font-size: 15px; }
+h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; }
 .rt-btn { position: relative; overflow: hidden; }
 .rt-btn:active::after {
   content: "";
@@ -646,6 +670,7 @@ input[type="checkbox"] {
     transition-duration: 0.001ms !important;
   }
   .rt-card:hover, .rt-btn:hover:not(:disabled) { transform: none; }
+  .rt-bg { display: none; }
 }
 
 :focus-visible {

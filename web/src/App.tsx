@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   applyAll,
@@ -31,7 +31,7 @@ import { BackgroundFx } from "./BackgroundFx";
 import { BiosModal } from "./BiosModal";
 import { DOWNLOAD_URL, PRODUCT_NAME } from "./brand";
 import { Intro, introSeen } from "./Intro";
-import { SpeedGauge } from "./SpeedGauge";
+import { SpeedGauge, type GaugeHandle } from "./SpeedGauge";
 import { friendlySummary, friendlyTitle, impactLabel, jargonLine, scoreWord } from "./copy";
 import { demoHistory, demoReport } from "./demo";
 import {
@@ -44,7 +44,7 @@ import {
   saveHistoryKey,
   saveLocalHistory
 } from "./history";
-import { HistoryPanel } from "./HistoryPanel";
+const HistoryPanel = lazy(() => import("./HistoryPanel").then((mod) => ({ default: mod.HistoryPanel })));
 import {
   HELPER_MISSING_STATUS,
   HELPER_MISSING_TITLE,
@@ -86,16 +86,16 @@ const SCAN_STEPS = [
 ];
 
 const NAV_ITEMS: { id: View; label: string; short: string; icon: string }[] = [
-  { id: "dashboard", label: "Dashboard", short: "Home", icon: "M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" },
-  { id: "games", label: "Game boosts", short: "Games", icon: "M7 8h10a4 4 0 0 1 0 8h-1.2l-1.3 2H9.5L8.2 16H7a4 4 0 0 1 0-8zm2.2 2.2v1.6H7.6v1.6h1.6v1.6h1.6v-1.6h1.6v-1.6h-1.6v-1.6zm6.3.4a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm2 2.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z" },
-  { id: "health", label: "PC Health", short: "Health", icon: "M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 11c0 5.6-7 10-7 10z" },
-  { id: "history", label: "History", short: "History", icon: "M12 5a7 7 0 1 1-6.3 4H3l3.5-3.5L10 9H7.8A5 5 0 1 0 12 7zm-1 3h2v5l3 2-1 1.6-4-2.4z" },
-  { id: "settings", label: "Settings", short: "Settings", icon: "M12 8.5A3.5 3.5 0 1 1 8.5 12 3.5 3.5 0 0 1 12 8.5zm8.1 2.2-1.7-.3a6.6 6.6 0 0 0-.6-1.4l1-1.4-1.8-1.8-1.4 1a6.6 6.6 0 0 0-1.4-.6l-.3-1.7h-2.6l-.3 1.7a6.6 6.6 0 0 0-1.4.6l-1.4-1-1.8 1.8 1 1.4a6.6 6.6 0 0 0-.6 1.4l-1.7.3v2.6l1.7.3c.1.5.3 1 .6 1.4l-1 1.4 1.8 1.8 1.4-1c.4.3.9.5 1.4.6l.3 1.7h2.6l.3-1.7c.5-.1 1-.3 1.4-.6l1.4 1 1.8-1.8-1-1.4c.3-.4.5-.9.6-1.4l1.7-.3z" }
+  { id: "dashboard", label: "Dashboard", short: "Home", icon: "M4 10.5 12 4l8 6.5V20H4z" },
+  { id: "games", label: "Game boosts", short: "Games", icon: "M7 9h10a3.5 3.5 0 0 1 0 7h-1l-1.2 2H9.2L8 16H7a3.5 3.5 0 0 1 0-7zm2 2.2v2.2M8 12.3h2.2m5.2-.2h.01m2 1.6h.01" },
+  { id: "health", label: "PC Health", short: "Health", icon: "M12 20s-7-4.2-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.8 12 20 12 20z" },
+  { id: "history", label: "History", short: "History", icon: "M4 12a8 8 0 1 0 2.2-5.5M4 5v4h4M12 8v5l3 2" },
+  { id: "settings", label: "Settings", short: "Settings", icon: "M12 15.2A3.2 3.2 0 1 0 12 8.8a3.2 3.2 0 0 0 0 6.4zM4.8 12h1.6m11.2 0h1.6M12 4.8v1.6m0 11.2v1.6M6.9 6.9l1.1 1.1m8 8 1.1 1.1m0-10.2-1.1 1.1m-8 8-1.1 1.1" }
 ];
 
 function NavIcon({ d }: { d: string }) {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d={d} />
     </svg>
   );
@@ -106,8 +106,9 @@ export default function App() {
   const [config, setConfig] = useState<SiteConfig>(defaultConfig);
   const [view, setView] = useState<View>("dashboard");
   const [stage, setStage] = useState<Stage>("idle");
-  const [scanPercent, setScanPercent] = useState(0);
   const [scanStep, setScanStep] = useState(0);
+  const scanGaugeRef = useRef<GaugeHandle | null>(null);
+  const scanStepRef = useRef(0);
   const [demoMode, setDemoMode] = useState(false);
   const [target, setTarget] = useState<HelperTarget | null>(null);
   const [report, setReport] = useState<ScanReport | null>(null);
@@ -248,21 +249,26 @@ export default function App() {
   async function runScan(active = target, name = displayName, key = historyKey) {
     setBusy(true);
     setStage("scan");
-    setScanPercent(8);
+    scanGaugeRef.current?.set(8);
+    scanStepRef.current = 0;
     setScanStep(0);
     const reduced = prefersReducedMotion();
     const started = Date.now();
     const tick = window.setInterval(() => {
       const elapsed = Date.now() - started;
-      setScanPercent(Math.min(92, 8 + elapsed / 70));
-      setScanStep(Math.min(SCAN_STEPS.length - 1, Math.floor(elapsed / 900)));
+      scanGaugeRef.current?.set(Math.min(92, 8 + elapsed / 70));
+      const nextStep = Math.min(SCAN_STEPS.length - 1, Math.floor(elapsed / 900));
+      if (nextStep !== scanStepRef.current) {
+        scanStepRef.current = nextStep;
+        setScanStep(nextStep);
+      }
     }, reduced ? 400 : 80);
     try {
       const next = demoMode || !active ? structuredClone(demoReport) : await scanPc(active);
       if (demoMode || !active) await wait(reduced ? 200 : 1800);
       window.clearInterval(tick);
       setScanStep(SCAN_STEPS.length);
-      setScanPercent(100);
+      scanGaugeRef.current?.set(100);
       await wait(reduced ? 50 : 420);
       setReport(next);
       setStage("idle");
@@ -530,7 +536,7 @@ export default function App() {
   return (
     <div className={"rt-shell retro-scanlines theme-" + theme}>
       <AnimatePresence>{showIntro && <Intro onDone={() => setShowIntro(false)} />}</AnimatePresence>
-      <BackgroundFx theme={theme} />
+      {!showIntro && <BackgroundFx theme={theme} />}
       <div className="rt-app">
         <aside className="rt-card rt-sidebar">
           <div className="rt-brand">
@@ -580,7 +586,7 @@ export default function App() {
                 <h1 className="text-3xl font-semibold">Getting to know your PC.</h1>
                 <p className="mt-2 rt-muted">This only takes a moment.</p>
                 <div className="mt-6 grid gap-6 md:grid-cols-[180px_1fr]">
-                  <SpeedGauge value={scanPercent} label="Checking" />
+                  <SpeedGauge ref={scanGaugeRef} value={8} label="Checking" />
                   <div>
                     <p className="font-semibold">Here's what we're checking</p>
                     <ul className="mt-3 space-y-2">
@@ -618,7 +624,7 @@ export default function App() {
             {stage === "idle" && view === "dashboard" && !connected && (
               <motion.section key="welcome" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="landing">
                 <div className="rt-card landing-hero">
-                  <SpeedGauge value={78} label="Ready when you are" size={176} />
+                  <SpeedGauge idle value={0} label="Ready when you are" size={176} />
                   <div>
                     <h1>Let's make your games faster.</h1>
                     <p className="rt-muted">Download {PRODUCT_NAME}, open it from the tray, and scan this PC. Nothing changes until you choose a Fix.</p>
@@ -780,6 +786,12 @@ export default function App() {
 
             {stage === "idle" && view === "games" && report && (
               <motion.section key="games" className="rt-stack">
+                {(report.gameTips ?? []).length === 0 && (
+                  <div className="rt-card rt-card-pad empty-state">
+                    <h2>No game tips yet</h2>
+                    <p className="rt-muted">Scan this PC and FPSTune will list simple boosts for the games it finds.</p>
+                  </div>
+                )}
                 {(report.gameTips ?? []).map((tip) => (
                   <article key={tip.gameId} className="rt-card rt-card-pad">
                     <h2 className="text-xl font-semibold">{tip.gameName}</h2>
@@ -791,7 +803,9 @@ export default function App() {
             )}
 
             {stage === "idle" && view === "history" && (
-              <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => setHistoryScans([])} />
+              <Suspense fallback={<div className="rt-card rt-card-pad empty-state"><h2>Loading history</h2><p className="rt-muted">Saved scans will show up in a moment.</p></div>}>
+                <HistoryPanel scans={historyScans} demoMode={demoMode} onDelete={() => setHistoryScans([])} />
+              </Suspense>
             )}
 
             {stage === "idle" && view === "settings" && (

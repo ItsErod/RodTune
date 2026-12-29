@@ -162,35 +162,33 @@ fn add_logon_tasks(apps: &mut Vec<StartupApp>) {
 
 fn add_store_tasks(apps: &mut Vec<StartupApp>) {
     let root = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
-    let packages = crate::win::process::powershell(
-        &format!("(Get-ChildItem 'HKCU:\\{root}' -ErrorAction SilentlyContinue).PSChildName"),
-        8000,
+    let listing = crate::win::process::powershell(
+        &format!("Get-ChildItem 'HKCU:\\{root}' -ErrorAction SilentlyContinue | ForEach-Object {{ $pkg = $_.PSChildName; Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue | ForEach-Object {{ \"$pkg|$($_.PSChildName)\" }} }}"),
+        12000,
     );
-    for package in packages.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        let tasks = crate::win::process::powershell(
-            &format!("(Get-ChildItem 'HKCU:\\{root}\\{package}' -ErrorAction SilentlyContinue).PSChildName"),
-            6000,
-        );
-        for task in tasks.lines().map(str::trim).filter(|s| !s.is_empty()) {
-            let path = format!(r"{root}\{package}\{task}");
-            let Some(state) = registry::get_dword("HKCU", &path, "State") else { continue };
-            let mut app = StartupApp {
-                id: format!("store:{package}:{task}"),
-                display_name: package.into(),
-                command: task.into(),
-                location: "Store startup task".into(),
-                source: "Store app startup task".into(),
-                hive: "HKCU".into(),
-                registry_path: package.into(),
-                value_name: task.into(),
-                kind: "Store".into(),
-                enabled: matches!(state, 2 | 4 | 5),
-                requires_admin: false,
-                ..StartupApp::default()
-            };
-            classify(&mut app);
-            apps.push(app);
+    for line in listing.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((package, task)) = line.split_once('|') else { continue };
+        if package.is_empty() || task.is_empty() {
+            continue;
         }
+        let path = format!(r"{root}\{package}\{task}");
+        let Some(state) = registry::get_dword("HKCU", &path, "State") else { continue };
+        let mut app = StartupApp {
+            id: format!("store:{package}:{task}"),
+            display_name: package.into(),
+            command: task.into(),
+            location: "Store startup task".into(),
+            source: "Store app startup task".into(),
+            hive: "HKCU".into(),
+            registry_path: package.into(),
+            value_name: task.into(),
+            kind: "Store".into(),
+            enabled: matches!(state, 2 | 4 | 5),
+            requires_admin: false,
+            ..StartupApp::default()
+        };
+        classify(&mut app);
+        apps.push(app);
     }
 }
 

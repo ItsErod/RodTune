@@ -6,7 +6,7 @@ use std::env;
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.iter().any(|a| a.starts_with("--")) {
+    if is_cli_invocation(&args) {
         attach_console();
         std::process::exit(run_cli(&args));
     }
@@ -19,6 +19,13 @@ fn main() {
         eprintln!("FPSTune runs on Windows.");
         std::process::exit(1);
     }
+}
+
+fn is_cli_invocation(args: &[String]) -> bool {
+    matches!(
+        args.first().map(String::as_str),
+        Some("--scan-json" | "--apply-fix" | "--undo" | "--command" | "--startup-apply" | "--startup-toggle" | "--serve")
+    )
 }
 
 fn run_cli(args: &[String]) -> i32 {

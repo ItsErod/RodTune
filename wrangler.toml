@@ -7,3 +7,7 @@ binding = "DB"
 database_name = "rodtune-history"
 database_id = "b829bfe9-cbdd-4946-a45b-93b193a6f9df"
 migrations_dir = "migrations"
+
+# Feedback forwarding secrets. Set these on the Worker at deploy. Do not commit values.
+# FEEDBACK_WEBHOOK_URL
+# FEEDBACK_WEBHOOK_SECRET

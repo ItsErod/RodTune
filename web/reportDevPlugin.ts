@@ -1,10 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { createMemoryFeedbackStore, handleFeedbackRequest } from "../functions/feedbackShared.ts";
 import { createMemoryStore, handleAdminRequest, handleHistoryRequest, type HistoryEnv } from "../functions/historyShared.ts";
 import { sendGuideDm } from "../functions/guideShared.ts";
 import { deliverReport, validateAndSanitize } from "../functions/reportShared.ts";
 
 const memory = createMemoryStore();
+const feedbackMemory = createMemoryFeedbackStore();
 
 async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -40,7 +42,7 @@ export function reportDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = req.url || "";
-        if (!url.startsWith("/api/report") && !url.startsWith("/api/history") && !url.startsWith("/api/admin") && !url.startsWith("/api/guide-dm")) {
+        if (!url.startsWith("/api/report") && !url.startsWith("/api/history") && !url.startsWith("/api/admin") && !url.startsWith("/api/guide-dm") && !url.startsWith("/api/feedback")) {
           next();
           return;
         }
@@ -94,6 +96,14 @@ export function reportDevPlugin(): Plugin {
           res.statusCode = result.ok ? 200 : 400;
           res.setHeader("Content-Type", "application/json");
           res.end(JSON.stringify(result));
+          return;
+        }
+
+        if (url.startsWith("/api/feedback")) {
+          await writeFetchResponse(res, await handleFeedbackRequest(request, feedbackMemory, {
+            FEEDBACK_WEBHOOK_URL: process.env.FEEDBACK_WEBHOOK_URL,
+            FEEDBACK_WEBHOOK_SECRET: process.env.FEEDBACK_WEBHOOK_SECRET
+          }));
           return;
         }
 

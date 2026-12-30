@@ -6,9 +6,9 @@ The product name lives in `product.json`. Change that file, then rebuild, when t
 
 ## How the pieces fit
 
-- **Web UI (`web/`)**: Dashboard for game boosts, PC Health, history, Demo Mode, and Send Report to Erod. Five themes can be switched live.
+- **Web UI (`web/`)**: Dashboard for game boosts, PC Health, history, Demo Mode, feedback, and Send Report to Erod. Five themes can be switched live.
 - **Local helper (`helper-rs/`)**: A Rust Windows tray app that binds only to `127.0.0.1` and serves a token-protected local API.
-- **Cloudflare Worker (`functions/`)**: `/api/report` forwards a sanitized report. `/api/history` stores scan history in D1. `/api/admin` lists saved PCs.
+- **Cloudflare Worker (`functions/`)**: `/api/report` forwards a sanitized report. `/api/history` stores scan history in D1. `/api/admin` lists saved PCs. `/api/feedback` stores ideas and bug reports in D1, then forwards them when the feedback secrets are set.
 
 ## Security model
 
@@ -36,6 +36,24 @@ Helper on Windows:
 ```
 
 Deploy the existing Cloudflare Worker with `web/dist`. Add the custom domain `fpstune.erod.dev` on that Worker. Keep `rodtune.erod.dev` attached so the redirect can run. DNS for `fpstune.erod.dev` must point at the same Worker.
+
+Apply the D1 migration before the feedback form can save notes:
+
+```bash
+npx wrangler d1 migrations apply rodtune-history --remote
+```
+
+Feedback forwarding uses two secrets. Set them on the Worker. Do not put the values in the repo.
+
+- `FEEDBACK_WEBHOOK_URL`
+- `FEEDBACK_WEBHOOK_SECRET`
+
+```bash
+npx wrangler pages secret put FEEDBACK_WEBHOOK_URL
+npx wrangler pages secret put FEEDBACK_WEBHOOK_SECRET
+```
+
+If either secret is unset, the Worker still stores the note and skips forwarding.
 
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 

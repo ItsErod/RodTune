@@ -28,8 +28,9 @@ import {
   type HelperTarget
 } from "./api";
 import { BackgroundFx } from "./BackgroundFx";
+import { FeedbackSheet } from "./FeedbackSheet";
 import { BiosModal } from "./BiosModal";
-import { DOWNLOAD_URL, PRODUCT_NAME } from "./brand";
+import { APP_VERSION, DOWNLOAD_URL, PRODUCT_NAME } from "./brand";
 import { Intro, introSeen } from "./Intro";
 import { SpeedGauge, type GaugeHandle } from "./SpeedGauge";
 import { friendlySummary, friendlyTitle, impactLabel, jargonLine, scoreWord } from "./copy";
@@ -128,6 +129,7 @@ export default function App() {
   const [beforeScore, setBeforeScore] = useState<number | null>(null);
   const [biosTopic, setBiosTopic] = useState<string | null>(null);
   const [autoSend, setAutoSend] = useState(true);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get("intro") === "1" || (!introSeen() && params.get("skipIntro") !== "1");
@@ -551,6 +553,10 @@ export default function App() {
               </button>
             ))}
           </nav>
+          <button className="rt-nav-btn rt-btn-ghost" onClick={() => setFeedbackOpen(true)}>
+            <NavIcon d="M5 6h14v9H8l-3 3V6z" />
+            Feedback
+          </button>
           <p className="rt-sidebar-note rt-muted">Safe to try. You can undo changes.</p>
         </aside>
 
@@ -633,6 +639,7 @@ export default function App() {
                       <button className="rt-btn rt-btn-ghost" onClick={startDemo}>Try Demo Mode</button>
                     </div>
                     <p className="rt-status" role="status">{helperReachable ? PRODUCT_NAME + " is open. Enter the tray code to connect." : HELPER_MISSING_TITLE}</p>
+                    <button className="feedback-link" onClick={() => setFeedbackOpen(true)}>Send feedback</button>
                   </div>
                 </div>
                 <div className="step-grid">
@@ -811,6 +818,7 @@ export default function App() {
             {stage === "idle" && view === "settings" && (
               <section className="rt-card rt-card-pad space-y-4">
                 <h1 className="text-2xl font-semibold">Settings</h1>
+                <button className="rt-btn rt-btn-ghost" onClick={() => setFeedbackOpen(true)}>Send feedback</button>
                 <label className="block">
                   Your name or Discord handle
                   <input className="mt-1 min-h-11 w-full rounded-xl border px-3 py-2" style={{ borderColor: "var(--card-border)", background: "transparent", color: "var(--text)" }} value={displayName} onChange={(event) => {
@@ -866,7 +874,17 @@ export default function App() {
             {item.short}
           </button>
         ))}
+        <button aria-label="Feedback" aria-current={feedbackOpen ? "page" : undefined} onClick={() => setFeedbackOpen(true)}>
+          <NavIcon d="M5 6h14v9H8l-3 3V6z" />
+          Note
+        </button>
       </nav>
+      <FeedbackSheet
+        open={feedbackOpen}
+        defaultName={displayName}
+        specs={target && report ? [report.hardware.cpuName, report.hardware.gpuName, report.hardware.totalRamGb.toFixed(0) + " GB " + report.hardware.ramType, "FPSTune " + APP_VERSION].filter(Boolean).join(", ") : ""}
+        onClose={() => setFeedbackOpen(false)}
+      />
       {biosTopic && report && (
         <BiosModal
           topic={biosTopic}

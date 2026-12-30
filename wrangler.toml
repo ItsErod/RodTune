@@ -10,4 +10,4 @@ migrations_dir = "migrations"
 
 # Feedback forwarding secrets. Set these on the Worker at deploy. Do not commit values.
 # FEEDBACK_WEBHOOK_URL
-# FEEDBACK_WEBHOOK_SECRET
+# FEEDBACK_WEBHOOK_SECRET is the UTF-8 HMAC key for X-FPSTune-Signature. Do not hex-decode it.

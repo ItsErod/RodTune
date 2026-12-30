@@ -48,6 +48,8 @@ Feedback forwarding uses two secrets. Set them on the Worker. Do not put the val
 - `FEEDBACK_WEBHOOK_URL`
 - `FEEDBACK_WEBHOOK_SECRET`
 
+The Worker signs each forwarded note with `X-FPSTune-Signature: t=<unix seconds>,v1=<hex>`. The `v1` value is HMAC-SHA256 of `<t>.<exact JSON body>`. The key is the UTF-8 bytes of `FEEDBACK_WEBHOOK_SECRET`, used as-is and not hex-decoded. Requests use `Content-Type: application/json` and do not send an Authorization header.
+
 ```bash
 npx wrangler pages secret put FEEDBACK_WEBHOOK_URL
 npx wrangler pages secret put FEEDBACK_WEBHOOK_SECRET

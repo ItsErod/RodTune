@@ -119,25 +119,43 @@ export function feedbackStoreFromEnv(env: FeedbackEnv): FeedbackStore | null {
   return env.DB ? createD1FeedbackStore(env.DB) : null;
 }
 
+function hex(bytes: ArrayBuffer): string {
+  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function signFeedbackPayload(secret: string, body: string, timestampSeconds: number): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestampSeconds + "." + body));
+  return "t=" + timestampSeconds + ",v1=" + hex(signature);
+}
+
 async function forwardFeedback(record: FeedbackRecord, env: FeedbackEnv): Promise<void> {
   const url = env.FEEDBACK_WEBHOOK_URL?.trim();
-  const secret = env.FEEDBACK_WEBHOOK_SECRET?.trim();
+  const secret = env.FEEDBACK_WEBHOOK_SECRET;
   if (!url || !secret) return;
+  const body = JSON.stringify({
+    id: record.id,
+    created_at: record.created_at,
+    type: record.type,
+    message: record.message,
+    name: record.name,
+    specs: record.specs,
+    app_version: record.app_version
+  });
+  const timestampSeconds = Math.floor(Date.now() / 1000);
   await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + secret
+      "X-FPSTune-Signature": await signFeedbackPayload(secret, body, timestampSeconds)
     },
-    body: JSON.stringify({
-      id: record.id,
-      created_at: record.created_at,
-      type: record.type,
-      message: record.message,
-      name: record.name,
-      specs: record.specs,
-      app_version: record.app_version
-    })
+    body
   });
 }
 

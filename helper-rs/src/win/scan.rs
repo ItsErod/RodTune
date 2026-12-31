@@ -130,7 +130,20 @@ fn scan_cpu_board(report: &mut ScanReport) {
     if let Some(board) = cim("SELECT Manufacturer, Product FROM Win32_BaseBoard").first() {
         let maker = jstr(board, "Manufacturer").unwrap_or_default();
         let product = jstr(board, "Product").unwrap_or_default();
-        report.hardware.motherboard = format!("{maker} {product}").trim().to_string();
+        let label = format!("{maker} {product}").trim().to_string();
+        if !label.is_empty() {
+            report.hardware.motherboard = label;
+        }
+    }
+    if report.hardware.motherboard == "Unknown motherboard" || report.hardware.motherboard.is_empty() {
+        if let Some(sys) = cim("SELECT Manufacturer, Model FROM Win32_ComputerSystem").first() {
+            let maker = jstr(sys, "Manufacturer").unwrap_or_default();
+            let model = jstr(sys, "Model").unwrap_or_default();
+            let label = format!("{maker} {model}").trim().to_string();
+            if !label.is_empty() {
+                report.hardware.motherboard = label;
+            }
+        }
     }
     if let Some(bios) = cim("SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS").first() {
         report.hardware.bios_version = jstr(bios, "SMBIOSBIOSVersion").unwrap_or_else(|| "Unknown".into());

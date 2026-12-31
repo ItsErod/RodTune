@@ -121,8 +121,8 @@ pub fn run(start_hidden: bool) {
 fn try_run(start_hidden: bool, renderer: eframe::Renderer) -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1080.0, 700.0])
-            .with_min_inner_size([920.0, 620.0])
+            .with_inner_size([960.0, 640.0])
+            .with_min_inner_size([880.0, 600.0])
             .with_decorations(false)
             .with_transparent(false)
             .with_visible(!start_hidden)
@@ -292,11 +292,10 @@ fn home(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         ui.add_space(22.0);
         ui.label(RichText::new("Scans your PC, automatically creates a restore point, then applies only safe fixes.").color(MUTED).size(15.0));
         ui.add_space(28.0);
-        ui.vertical_centered(|ui| {
-            hardware_bar(ui, live);
-        });
+        hardware_bar(ui, live);
         ui.add_space(16.0);
-        ui.horizontal(|ui| {
+        ui.vertical_centered(|ui| {
+          ui.horizontal(|ui| {
             if pill_button(ui, "Benchmark").clicked() {
                 live.screen = Screen::Benchmark;
             }
@@ -311,6 +310,7 @@ fn home(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
                 live.qr = None;
                 live.screen = Screen::Bios;
             }
+          });
         });
     });
 }
@@ -912,14 +912,11 @@ fn chip(ui: &mut egui::Ui, text: &str) {
 }
 
 fn hardware_bar(ui: &mut egui::Ui, live: &Live) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(&live.temps.2).color(TEXT).size(15.0));
-        ui.label(RichText::new(temp_short(live.temps.0)).color(CYAN).size(15.0));
-        ui.label(RichText::new("   |   ").color(MUTED));
-        ui.label(RichText::new(&live.temps.3).color(TEXT).size(15.0));
-        ui.label(RichText::new(temp_short(live.temps.1)).color(CYAN).size(15.0));
-        ui.label(RichText::new("   |   ").color(MUTED));
-        ui.label(RichText::new(format!("{:.0} GB RAM", live.temps.4)).color(TEXT).size(15.0));
+    let gpu = format!("{}  {}", live.temps.2, temp_short(live.temps.0));
+    let cpu = format!("{}  {}", live.temps.3, temp_short(live.temps.1));
+    let ram = format!("{:.0} GB RAM", live.temps.4);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(format!("{gpu}    |    {cpu}    |    {ram}")).color(TEXT).size(15.0));
     });
 }
 

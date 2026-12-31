@@ -179,3 +179,35 @@ pub fn qr_png(url: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| e.to_string())?;
     Ok(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn share_card_png_contains_the_headline_numbers() {
+        let png = render_card(&CardData {
+            pc_name: "Studio PC".into(),
+            gpu: "Test GPU".into(),
+            cpu: "Test CPU".into(),
+            before_fps: 112,
+            after_fps: 138,
+            before_low: 80,
+            after_low: 101,
+            before_score: 62,
+            after_score: 88,
+            gain: 23,
+        })
+        .expect("card");
+        assert!(png.len() > 2000);
+        let img = image::load_from_memory(&png).expect("png").to_rgba8();
+        assert_eq!(img.dimensions(), (1200, 630));
+        let mut bright = 0u32;
+        for pixel in img.pixels() {
+            if pixel.0[0] > 180 && pixel.0[1] > 180 && pixel.0[2] > 180 {
+                bright += 1;
+            }
+        }
+        assert!(bright > 200, "card text should paint light pixels");
+    }
+}

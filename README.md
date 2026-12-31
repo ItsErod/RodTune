@@ -1,24 +1,79 @@
 # FPSTune
 
-FPSTune helps a gaming PC run smoother. The dashboard lives at [https://fpstune.erod.dev](https://fpstune.erod.dev). The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there. The Windows download is a small tray app, `FPSTune.exe`, that stays on the PC, scans when you click it, and applies safe fixes you can undo.
+FPSTune helps a gaming PC run smoother. Version 3 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
 
 The product name lives in `product.json`. Change that file, then rebuild, when the public name changes.
 
 ## How the pieces fit
 
-- **Web UI (`web/`)**: Dashboard for game boosts, PC Health, history, Demo Mode, feedback, and Send Report to Erod. Five themes can be switched live.
-- **Local helper (`helper-rs/`)**: A Rust Windows tray app that binds only to `127.0.0.1` and serves a token-protected local API.
-- **Cloudflare Worker (`functions/`)**: `/api/report` forwards a sanitized report. `/api/history` stores scan history in D1. `/api/admin` lists saved PCs. `/api/feedback` stores ideas and bug reports in D1, then forwards them when the feedback secrets are set.
+- **Desktop app (`helper-rs/`)**: A Rust Windows app. The UI is native egui. The tray icon keeps a light helper running. Existing v2 users auto-update into this same `FPSTune.exe`.
+- **Download site (`web/`)**: Download buttons plus phone-friendly BIOS guides at `/g/xmp`, `/g/rebar`, and `/g/secureboot`.
+- **Cloudflare Worker (`functions/`)**: History, admin, feedback, and guide helpers stay available for Ethan. The public site no longer talks to a local helper API.
 
-## Security model
+## What the app does
 
-- The helper binds to `127.0.0.1` on port `47821`, with fallback ports if that one is busy.
-- Browser calls must come from `https://fpstune.erod.dev`, `https://rodtune.erod.dev`, `http://localhost:*`, or `http://127.0.0.1:*`.
-- Every scan, fix, undo, identity, and command call needs the per-session pairing token.
-- Opening FPSTune from the tray opens the site with the port and token so pairing and a fresh scan are automatic.
-- Commands are a fixed allowlist inside the helper. The site never sends a raw command string.
+- One Optimize button scans the PC, creates a Windows restore point, then applies only safe fixes.
+- Results are one plain-English line per fix, with a Safe mark on automatic changes.
+- Undo everything and per-fix Undo restore the saved backups.
+- A 60 second built-in benchmark runs before and after fixes. No game is required.
+- Share to Discord posts a before and after card after a one-time webhook setup.
+- BIOS items such as XMP, EXPO, Resizable BAR, and Secure Boot are detected only. The app never writes BIOS settings. A QR code opens the matching phone guide, then Restart to BIOS uses `shutdown /r /fw`.
+
+## Benchmark
+
+The test is identical before and after, and it pauses while a game is running.
+
+1. GPU, 40 seconds: a fixed wgpu scene rendered offscreen at 1280 by 720. The app records average FPS, 1 percent low FPS, and frame-time consistency from the gap between median and 99th percentile frame times.
+2. CPU, 10 seconds: a fixed integer mix loop. The result is operations per second.
+3. Memory, 10 seconds: sequential copy bandwidth plus pointer-chase latency. Slow RAM, including XMP or EXPO left off, shows up here.
+
+Each part is scaled to a 0 to 100 component score. The combined score uses these weights:
+
+- GPU average FPS: 40 percent
+- GPU 1 percent low: 25 percent
+- Frame-time consistency: 15 percent
+- CPU: 10 percent
+- Memory: 10 percent
+
+Headline FPS, 1 percent lows, and the combined score appear on the share card.
+
+## Safe fixes and tap-to-apply fixes
+
+Safe fixes can run from Optimize and from the background helper when no game is open:
+
+- High performance power plan
+- Windows Game Mode
+- Hardware GPU scheduling
+- Xbox background recording and Game Bar capture
+- Unnecessary startup apps, never Discord, Steam, Afterburner, or anti-cheat
+- Monitor refresh rate when Windows is below the panel maximum
+
+These wait for a tap:
+
+- Mouse acceleration
+- Shader cache and Temp cleanup
+- Defender game-folder exclusions
+- Ethernet, PCIe, and NIC latency tweaks
+- NVIDIA and AMD driver profile tweaks
+- Fullscreen optimizations, MPO, timer requests, visual effects
+- Search, Start menu, taskbar, audio, clock, and system file repairs
+
+FPSTune never closes Discord or other apps people use. It never touches MSI Afterburner overclock profiles. Temperatures stay in C. RAM speed is labeled as MT/s with the MHz clock beside it.
+
+## Safety model
+
+- A restore point is requested before any change. Per-fix backups still save even if Windows restore is unavailable.
+- Every automatic change is reversible from History.
+- The background helper stays idle while a fullscreen app or known game process is running.
+- Commands remain a fixed allowlist. The site never sends a raw command string.
 
 ## Build and deploy
+
+Desktop app on Windows:
+
+```powershell
+.\scripts\build-helper.ps1
+```
 
 Web UI:
 
@@ -28,46 +83,15 @@ npm install
 npm run build
 ```
 
-Helper on Windows:
-
-```powershell
-.\scripts\build-helper.ps1
-.\publish\FPSTune.exe --local-url http://localhost:5173
-```
-
-Deploy the existing Cloudflare Worker with `web/dist`. Add the custom domain `fpstune.erod.dev` on that Worker. Keep `rodtune.erod.dev` attached so the redirect can run. DNS for `fpstune.erod.dev` must point at the same Worker.
-
-Apply the D1 migration before the feedback form can save notes:
-
-```bash
-npx wrangler d1 migrations apply rodtune-history --remote
-```
-
-Feedback forwarding uses two secrets. Set them on the Worker. Do not put the values in the repo.
-
-- `FEEDBACK_WEBHOOK_URL`
-- `FEEDBACK_WEBHOOK_SECRET`
-
-The Worker signs each forwarded note with `X-FPSTune-Signature: t=<unix seconds>,v1=<hex>`. The `v1` value is HMAC-SHA256 of `<t>.<exact JSON body>`. The key is the UTF-8 bytes of `FEEDBACK_WEBHOOK_SECRET`, used as-is and not hex-decoded. Requests use `Content-Type: application/json` and do not send an Authorization header.
-
-```bash
-npx wrangler pages secret put FEEDBACK_WEBHOOK_URL
-npx wrangler pages secret put FEEDBACK_WEBHOOK_SECRET
-```
-
-If either secret is unset, the Worker still stores the note and skips forwarding.
+Deploy the existing Cloudflare Worker with `web/dist`. Keep `fpstune.erod.dev` and `rodtune.erod.dev` attached.
 
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v2.0.0
+.\scripts\build-helper.ps1 -Upload -Tag v3.0.1
 ```
 
-Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name.
-
-## Migration from v1.x
-
-See [MIGRATION.md](MIGRATION.md).
+Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.
 
 ## License
 

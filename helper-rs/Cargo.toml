@@ -1,8 +1,8 @@
 [package]
 name = "rodtune-helper"
-version = "2.1.0"
+version = "3.0.1"
 edition = "2021"
-description = "FPSTune local helper for Windows gaming PCs"
+description = "FPSTune Windows desktop app for gaming PCs"
 authors = ["Erod"]
 license = "MIT"
 publish = false
@@ -10,6 +10,10 @@ publish = false
 [[bin]]
 name = "FPSTune"
 path = "src/main.rs"
+
+[[bin]]
+name = "FPSTune-Setup"
+path = "src/setup.rs"
 
 [lib]
 name = "rodtune_helper"
@@ -46,6 +50,16 @@ windows = { version = "0.58", features = [
   "Win32_System_ProcessStatus",
   "Win32_System_Power",
 ] }
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "glow", "default_fonts"] }
+egui = "0.31"
+tray-icon = "0.19"
+image = { version = "0.25", default-features = false, features = ["png"] }
+qrcode = "0.14"
+arboard = "3"
+rfd = "0.15"
+wgpu = { version = "24", default-features = true }
+pollster = "0.4"
+ab_glyph = "0.2"
 
 [profile.release]
 opt-level = "z"

@@ -1,11 +1,11 @@
-# Moving from RodTune v1.x to FPSTune v2.0.0
+# Moving from FPSTune v2.x to v3.0.1
 
-The old helper was a download that removed itself after about an hour, or at the next startup. v2 is a small tray app named FPSTune that stays on the PC.
+v3 is a desktop app with its own window. Existing users do not download anything again.
 
-1. If the old helper is still open, quit it from the tray.
-2. Download `FPSTune.exe` from the latest GitHub release on ItsErod/RodTune. If that file is not on the release yet, the previous `RodTune-Helper.exe` name may still be listed until the new build is uploaded.
-3. Double-click it. Windows may ask you to confirm. Choose More info, then Run anyway, if SmartScreen appears.
-4. FPSTune stays in the tray. Click the icon to open https://fpstune.erod.dev and start a fresh scan. https://rodtune.erod.dev redirects to the new address.
-5. History, the saved name, and undo backups stay in Local AppData. You do not need to set those up again.
+1. Leave the v2 tray app running, or start it once if it is closed.
+2. v2 checks the latest GitHub release, downloads `FPSTune.exe`, verifies the hash, and restarts.
+3. v3 reads the same Local AppData folder, so history, the saved name, and undo backups stay put.
+4. The old Run value is moved to FPSTune, and leftover `.exe.old` files are removed.
+5. Open the tray icon to use the new window. Optimize is the first button.
 
-Start with Windows is off unless you turn it on from the tray menu.
+Start with Windows stays as it was. Temperatures stay in C.

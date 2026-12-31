@@ -64,6 +64,7 @@ pub fn scan() -> ScanReport {
     scan_display_stability(&mut report);
     scan_tune(&mut report);
     scan_gpu_settings(&mut report);
+    scan_secure_boot(&mut report);
     report.bios_vendor = bios::detect_vendor(&report.hardware.motherboard, &report.hardware.motherboard);
     let search = search_snapshot();
     let audit_input = crate::win::audit::collect(&report);
@@ -129,7 +130,20 @@ fn scan_cpu_board(report: &mut ScanReport) {
     if let Some(board) = cim("SELECT Manufacturer, Product FROM Win32_BaseBoard").first() {
         let maker = jstr(board, "Manufacturer").unwrap_or_default();
         let product = jstr(board, "Product").unwrap_or_default();
-        report.hardware.motherboard = format!("{maker} {product}").trim().to_string();
+        let label = format!("{maker} {product}").trim().to_string();
+        if !label.is_empty() {
+            report.hardware.motherboard = label;
+        }
+    }
+    if report.hardware.motherboard == "Unknown motherboard" || report.hardware.motherboard.is_empty() {
+        if let Some(sys) = cim("SELECT Manufacturer, Model FROM Win32_ComputerSystem").first() {
+            let maker = jstr(sys, "Manufacturer").unwrap_or_default();
+            let model = jstr(sys, "Model").unwrap_or_default();
+            let label = format!("{maker} {model}").trim().to_string();
+            if !label.is_empty() {
+                report.hardware.motherboard = label;
+            }
+        }
     }
     if let Some(bios) = cim("SELECT SMBIOSBIOSVersion, ReleaseDate FROM Win32_BIOS").first() {
         report.hardware.bios_version = jstr(bios, "SMBIOSBIOSVersion").unwrap_or_else(|| "Unknown".into());
@@ -808,6 +822,22 @@ pub fn search_snapshot() -> WindowsSearchSnapshot {
         snap.bing_search_enabled = registry::get_dword("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled").map(|v| v as i32);
     }
     snap
+}
+
+fn scan_secure_boot(report: &mut ScanReport) {
+    if let Some(value) = registry::get_dword("HKLM", r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") {
+        report.hardware.secure_boot_enabled = Some(value == 1);
+        return;
+    }
+    let output = powershell("try { if (Confirm-SecureBootUEFI) { 'on' } else { 'off' } } catch { 'unknown' }", 8000);
+    let text = output.trim().to_ascii_lowercase();
+    report.hardware.secure_boot_enabled = if text.contains("on") {
+        Some(true)
+    } else if text.contains("off") {
+        Some(false)
+    } else {
+        None
+    };
 }
 
 fn load_overlay_keep() -> Vec<String> {

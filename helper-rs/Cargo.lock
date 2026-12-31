@@ -2914,6 +2914,7 @@ dependencies = [
 name = "rodtune-helper"
 version = "3.0.0"
 dependencies = [
+ "ab_glyph",
  "arboard",
  "eframe",
  "egui",

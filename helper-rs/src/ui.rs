@@ -6,10 +6,10 @@ use crate::history_log::HistoryEntry;
 use crate::models::ScanReport;
 use crate::policy;
 use crate::settings::AppSettings;
-use crate::win::engine::{self, AppliedFix, OptimizeOutcome};
+use crate::win::engine::{self, OptimizeOutcome};
 use crate::win::store;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Frame, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2,
+    self, Align, Color32, CornerRadius, FontId, Frame, Layout, Pos2, RichText, Sense, Stroke, Vec2,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
@@ -22,7 +22,6 @@ const PANEL: Color32 = Color32::from_rgb(14, 20, 36);
 const CYAN: Color32 = Color32::from_rgb(62, 203, 255);
 const MUTED: Color32 = Color32::from_rgb(156, 170, 196);
 const TEXT: Color32 = Color32::from_rgb(236, 242, 255);
-const SAFE: Color32 = Color32::from_rgb(62, 203, 255);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -56,6 +55,7 @@ struct Live {
     glow: f32,
     score_shown: f32,
     toast: Option<String>,
+    toast_undo: bool,
     posted: bool,
     share_fly: f32,
     undo_index: usize,
@@ -93,6 +93,7 @@ impl Live {
             glow: 0.0,
             score_shown: 0.0,
             toast: None,
+            toast_undo: false,
             posted: false,
             share_fly: 0.0,
             undo_index: 0,
@@ -173,6 +174,7 @@ impl eframe::App for App {
         poll_jobs(&mut self.live);
         if self.live.undoing {
             self.live.history = store::load_history();
+            self.live.undo_index = self.live.history.iter().filter(|e| e.undone).count();
             if !self.live.history.is_empty() && self.live.history.iter().all(|e| e.undone) {
                 self.live.undoing = false;
             }
@@ -199,7 +201,20 @@ impl eframe::App for App {
         if let Some(text) = self.live.toast.clone() {
             egui::Area::new(egui::Id::new("toast")).anchor(egui::Align2::RIGHT_BOTTOM, [-24.0, -24.0]).show(ctx, |ui| {
                 Frame::NONE.fill(PANEL).stroke(Stroke::new(1.0, CYAN)).corner_radius(CornerRadius::same(14)).inner_margin(14.0).show(ui, |ui| {
-                    ui.label(RichText::new(text).color(TEXT).size(15.0));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(text).color(TEXT).size(15.0));
+                        if self.live.toast_undo && pill_button(ui, "Undo").clicked() {
+                            self.live.toast_undo = false;
+                            self.live.toast = Some("Undoing the last safe fixes".into());
+                            self.live.undoing = true;
+                            self.live.screen = Screen::History;
+                            let ctx = ctx.clone();
+                            std::thread::spawn(move || {
+                                let _ = engine::undo_everything();
+                                ctx.request_repaint();
+                            });
+                        }
+                    });
                 });
             });
         }
@@ -277,13 +292,15 @@ fn home(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         ui.add_space(22.0);
         ui.label(RichText::new("Scans your PC, automatically creates a restore point, then applies only safe fixes.").color(MUTED).size(15.0));
         ui.add_space(28.0);
-        hardware_bar(ui, live);
+        ui.vertical_centered(|ui| {
+            hardware_bar(ui, live);
+        });
         ui.add_space(16.0);
         ui.horizontal(|ui| {
-            if ui.button("Benchmark").clicked() {
+            if pill_button(ui, "Benchmark").clicked() {
                 live.screen = Screen::Benchmark;
             }
-            if ui.button("Fix in BIOS").clicked() {
+            if pill_button(ui, "Fix in BIOS").clicked() {
                 live.bios_topic = if live.report.as_ref().is_some_and(|r| r.hardware.xmp_likely_off) {
                     "xmp".into()
                 } else if live.report.as_ref().is_some_and(|r| r.hardware.resizable_bar_disabled) {
@@ -321,19 +338,19 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.vertical_centered(|ui| {
         ui.label(RichText::new("Optimization complete").color(TEXT).size(36.0).strong());
         ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{}", outcome.before_score)).color(TEXT).size(52.0).strong());
+            ui.label(RichText::new("  to  ").color(MUTED).size(22.0));
+            ui.label(RichText::new(format!("{}", live.score_shown.round() as i32)).color(TEXT).size(52.0).strong());
+        });
+        ui.label(RichText::new("Performance score").color(MUTED).size(16.0));
         if let (Some(before), Some(after)) = (&live.bench_before, &live.bench_after) {
             let before_fps = before.avg_fps.round() as i32;
             let after_fps = after.avg_fps.round() as i32;
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{before_fps}")).color(TEXT).size(52.0).strong());
-                ui.label(RichText::new("  to  ").color(MUTED).size(22.0));
-                ui.label(RichText::new(format!("{after_fps}")).color(TEXT).size(52.0).strong());
-                let gain = bench::fps_gain_percent(before.avg_fps, after.avg_fps);
-                ui.label(RichText::new(format!("  {gain:+}%")).color(CYAN).size(22.0).strong());
-            });
+            let gain = bench::fps_gain_percent(before.avg_fps, after.avg_fps);
+            ui.label(RichText::new(format!("{before_fps} FPS to {after_fps} FPS  {gain:+}%")).color(CYAN).size(18.0));
             ui.label(RichText::new(format!("1% low {:.0} to {:.0}, bench score {} to {}", before.one_percent_low, after.one_percent_low, before.score, after.score)).color(MUTED).size(15.0));
         }
-        ui.label(RichText::new(format!("Performance score  {}  to  {}", outcome.before_score, live.score_shown.round() as i32)).color(MUTED).size(16.0));
         ui.add_space(12.0);
         ui.label(RichText::new("What changed").color(TEXT).size(20.0).strong());
     });
@@ -357,7 +374,7 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
             for finding in report.findings.iter().filter(|f| f.bios_only && f.severity != crate::models::FindingSeverity::Good) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&finding.title).color(TEXT));
-                    if ui.button("Fix in BIOS").clicked() {
+                    if pill_button(ui, "Fix in BIOS").clicked() {
                         live.bios_topic = if finding.id == "rebar" { "rebar".into() } else if finding.id == "secure-boot" { "secureboot".into() } else { "xmp".into() };
                         live.qr = None;
                         live.screen = Screen::Bios;
@@ -368,7 +385,7 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(policy::plain_line(finding.fix)).color(TEXT));
                     chip(ui, "Needs a tap");
-                    if ui.button("Apply").clicked() {
+                    if pill_button(ui, "Apply").clicked() {
                         let report = report.clone();
                         let kind = finding.fix;
                         std::thread::spawn(move || {
@@ -381,7 +398,7 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-        if ui.button("Undo everything").clicked() {
+        if pill_button(ui, "Undo everything").clicked() {
             live.undoing = true;
             live.undo_index = 0;
             live.screen = Screen::History;
@@ -391,12 +408,12 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
                 ctx.request_repaint();
             });
         }
-        if ui.button("Share result").clicked() {
+        if pill_button(ui, "Share result").clicked() {
             live.posted = false;
             live.share_fly = 0.0;
             live.screen = Screen::Share;
         }
-        if ui.button("Run after benchmark").clicked() {
+        if pill_button(ui, "Run after benchmark").clicked() {
             live.screen = Screen::Benchmark;
             start_bench(ctx, live, true);
         }
@@ -405,7 +422,8 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
 
 fn benchmark(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Running benchmark").color(TEXT).size(32.0).strong());
+        let title = if live.bench_running { "Running benchmark" } else { "Benchmark" };
+        ui.label(RichText::new(title).color(TEXT).size(32.0).strong());
         if live.bench_is_after {
             chip(ui, "After");
         } else {
@@ -413,6 +431,7 @@ fn benchmark(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(temp_text(live.temps.1, "CPU")).color(MUTED));
+            ui.add_space(12.0);
             ui.label(RichText::new(temp_text(live.temps.0, "GPU")).color(MUTED));
         });
     });
@@ -446,13 +465,13 @@ fn benchmark(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         ui.label(RichText::new("A game is running, so the benchmark is paused.").color(CYAN));
     }
     ui.horizontal(|ui| {
-        if ui.button("Run before test").clicked() && !live.bench_running {
+        if pill_button(ui, "Run before test").clicked() && !live.bench_running {
             start_bench(ctx, live, false);
         }
-        if ui.button("Run after test").clicked() && !live.bench_running {
+        if pill_button(ui, "Run after test").clicked() && !live.bench_running {
             start_bench(ctx, live, true);
         }
-        if ui.button("Back").clicked() {
+        if pill_button(ui, "Back").clicked() {
             live.screen = if live.outcome.is_some() { Screen::Results } else { Screen::Home };
         }
     });
@@ -502,27 +521,28 @@ fn share(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     });
     ui.add_space(18.0);
     ui.horizontal(|ui| {
-        if ui.button("Share to Discord").clicked() {
+        if pill_button(ui, "Share to Discord").clicked() {
             match share_now(live) {
                 Ok(()) => {
                     live.posted = true;
+                    live.toast_undo = false;
                     live.toast = Some("Posted".into());
                 }
                 Err(err) => live.toast = Some(err),
             }
         }
-        if ui.button("Copy image").clicked() {
+        if pill_button(ui, "Copy image").clicked() {
             if let Ok(png) = card_png(live) {
                 let _ = crate::win::share::copy_png(&png);
                 live.toast = Some("Image copied".into());
             }
         }
-        if ui.button("Save image").clicked() {
+        if pill_button(ui, "Save image").clicked() {
             if let Ok(png) = card_png(live) {
                 let _ = crate::win::share::save_png(&png);
             }
         }
-        if ui.button("Back").clicked() {
+        if pill_button(ui, "Back").clicked() {
             live.screen = Screen::Results;
         }
     });
@@ -559,7 +579,7 @@ fn history(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
                 ui.label(RichText::new(if entry.auto { "Auto" } else { "Manual" }).color(MUTED).size(13.0));
                 if !entry.undone {
                     if let Some(id) = entry.backup_id.clone() {
-                        if ui.button("Undo").clicked() {
+                        if pill_button(ui, "Undo").clicked() {
                             let ctx = ctx.clone();
                             std::thread::spawn(move || {
                                 let _ = engine::undo_backup(&id);
@@ -573,7 +593,7 @@ fn history(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button("Undo everything").clicked() {
+        if pill_button(ui, "Undo everything").clicked() {
             live.undoing = true;
             let ctx = ctx.clone();
             std::thread::spawn(move || {
@@ -581,7 +601,7 @@ fn history(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
                 ctx.request_repaint();
             });
         }
-        if ui.button("Restore to before FPSTune").clicked() {
+        if pill_button(ui, "Restore to before FPSTune").clicked() {
             live.status = "Use a restore point from Windows Recovery if you need a full rollback. Per-fix Undo is ready here.".into();
         }
     });
@@ -607,7 +627,7 @@ fn settings(ui: &mut egui::Ui, live: &mut Live) {
     ui.label(RichText::new("Discord webhook for Share to Discord").color(TEXT));
     ui.text_edit_singleline(&mut live.webhook_draft);
     ui.label(RichText::new("One-time setup. After that, Share to Discord posts the card in one tap.").color(MUTED).size(13.0));
-    if ui.button("Save settings").clicked() {
+    if pill_button(ui, "Save settings").clicked() {
         live.settings.discord_webhook = live.webhook_draft.trim().to_string();
         live.settings.temperature_unit = "C".into();
         live.settings.never_run_in_game = true;
@@ -625,6 +645,9 @@ fn settings(ui: &mut egui::Ui, live: &mut Live) {
 }
 
 fn bios(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
+    if live.report.is_none() {
+        refresh_temps(live);
+    }
     let board = live.report.as_ref().map(|r| r.hardware.motherboard.clone()).unwrap_or_else(|| "Unknown motherboard".into());
     let brand = live.report.as_ref().map(|r| r.bios_vendor.clone()).unwrap_or_else(|| "generic".into());
     ui.vertical_centered(|ui| {
@@ -652,7 +675,7 @@ fn bios(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         if glow_button(ui, "Restart to BIOS", 240.0, 48.0, live.glow).clicked() {
             let _ = crate::win::restore::restart_to_firmware();
         }
-        if ui.button("Back").clicked() {
+        if pill_button(ui, "Back").clicked() {
             live.screen = Screen::Home;
         }
     });
@@ -718,8 +741,14 @@ fn poll_jobs(live: &mut Live) {
         live.score_shown = outcome.before_score as f32;
         live.outcome = Some(outcome);
         live.history = store::load_history();
+        live.undo_index = live.history.iter().filter(|e| e.undone).count();
         live.busy = false;
         live.screen = Screen::Results;
+        let count = live.outcome.as_ref().map(|o| o.applied.iter().filter(|f| f.ok).count()).unwrap_or(0);
+        if count > 0 {
+            live.toast = Some(format!("Fixed {count} things slowing your games down"));
+            live.toast_undo = true;
+        }
         if let Ok(mut guard) = POLL_DONE.lock() {
             *guard = None;
         }
@@ -807,26 +836,24 @@ fn share_now(live: &Live) -> Result<(), String> {
 }
 
 fn card_png(live: &Live) -> Result<Vec<u8>, String> {
-    let mut img = image::RgbaImage::from_pixel(1200, 630, image::Rgba([7, 11, 22, 255]));
-    let before = live.bench_before.as_ref().map(|b| b.avg_fps.round() as i32).unwrap_or(0);
-    let after = live.bench_after.as_ref().map(|b| b.avg_fps.round() as i32).unwrap_or(before);
-    let bs = live.outcome.as_ref().map(|o| o.before_score).unwrap_or(0);
-    let ascore = live.outcome.as_ref().map(|o| o.after_score).unwrap_or(bs);
-    // Simple block letters are enough for a shareable card fallback. The on-screen card is the designed view.
-    fill_rect(&mut img, 40, 40, 1120, 550, [14, 20, 36, 255]);
-    let _ = (before, after, bs, ascore);
-    let mut bytes = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut bytes);
-    img.write_to(&mut cursor, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok(bytes)
-}
-
-fn fill_rect(img: &mut image::RgbaImage, x: u32, y: u32, w: u32, h: u32, color: [u8; 4]) {
-    for yy in y..(y + h).min(img.height()) {
-        for xx in x..(x + w).min(img.width()) {
-            img.put_pixel(xx, yy, image::Rgba(color));
-        }
-    }
+    let before = live.bench_before.as_ref();
+    let after = live.bench_after.as_ref();
+    let before_fps = before.map(|b| b.avg_fps.round() as i32).unwrap_or(0);
+    let after_fps = after.map(|b| b.avg_fps.round() as i32).unwrap_or(before_fps);
+    let before_score = before.map(|b| b.score).or(live.outcome.as_ref().map(|o| o.before_score)).unwrap_or(0);
+    let after_score = after.map(|b| b.score).or(live.outcome.as_ref().map(|o| o.after_score)).unwrap_or(before_score);
+    crate::win::share::render_card(&crate::win::share::CardData {
+        pc_name: live.report.as_ref().map(|r| r.pc_name.clone()).unwrap_or_else(|| "This PC".into()),
+        gpu: live.report.as_ref().map(|r| r.hardware.gpu_name.clone()).unwrap_or_default(),
+        cpu: live.report.as_ref().map(|r| r.hardware.cpu_name.clone()).unwrap_or_default(),
+        before_fps,
+        after_fps,
+        before_low: before.map(|b| b.one_percent_low.round() as i32).unwrap_or(0),
+        after_low: after.map(|b| b.one_percent_low.round() as i32).unwrap_or(0),
+        before_score,
+        after_score,
+        gain: bench::fps_gain_percent(before_fps as f32, after_fps as f32),
+    })
 }
 
 fn optimize_orb(ui: &mut egui::Ui, live: &Live) -> bool {
@@ -857,6 +884,16 @@ fn progress_ring(ui: &mut egui::Ui, progress: f32, glow: f32) {
     }
     painter.circle_filled(rect.center(), 70.0 + glow * 4.0, Color32::from_rgba_unmultiplied(62, 203, 255, 18));
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, format!("{:.0}%", progress * 100.0), FontId::proportional(42.0), TEXT);
+}
+
+fn pill_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(label).color(TEXT).size(15.0))
+            .fill(Color32::from_rgb(16, 28, 48))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(42, 64, 96)))
+            .corner_radius(CornerRadius::same(12))
+            .min_size(Vec2::new(0.0, 36.0)),
+    )
 }
 
 fn glow_button(ui: &mut egui::Ui, label: &str, w: f32, h: f32, glow: f32) -> egui::Response {
@@ -901,12 +938,16 @@ fn sparkline(ui: &mut egui::Ui, frames: &[f32]) {
     if frames.len() < 2 {
         return;
     }
-    let max = frames.iter().cloned().fold(16.0, f32::max);
+    let step = (frames.len() / 240).max(1);
+    let sampled: Vec<f32> = frames.iter().step_by(step).map(|ms| 1000.0 / ms.max(0.1)).collect();
+    if sampled.len() < 2 {
+        return;
+    }
+    let max = sampled.iter().cloned().fold(30.0, f32::max);
     let mut points = Vec::new();
-    for (i, ms) in frames.iter().enumerate() {
-        let x = rect.left() + rect.width() * (i as f32 / (frames.len() - 1) as f32);
-        let fps = 1000.0 / ms.max(0.1);
-        let y = rect.bottom() - (fps / max).clamp(0.0, 1.0) * rect.height();
+    for (i, fps) in sampled.iter().enumerate() {
+        let x = rect.left() + rect.width() * (i as f32 / (sampled.len() - 1) as f32);
+        let y = rect.bottom() - 8.0 - (fps / max).clamp(0.0, 1.0) * (rect.height() - 16.0);
         points.push(Pos2::new(x, y));
     }
     painter.add(egui::Shape::line(points, Stroke::new(2.0, CYAN)));
@@ -972,6 +1013,13 @@ fn install_fonts(ctx: &egui::Context) {
     style.visuals.dark_mode = true;
     style.visuals.panel_fill = BG;
     style.visuals.window_fill = BG;
+    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(16, 28, 48);
+    style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(24, 48, 78);
+    style.visuals.widgets.active.bg_fill = Color32::from_rgb(20, 90, 160);
+    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(12);
+    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(12);
+    style.visuals.widgets.active.corner_radius = CornerRadius::same(12);
+    style.spacing.button_padding = Vec2::new(14.0, 8.0);
     ctx.set_style(style);
 }
 
@@ -1095,34 +1143,5 @@ fn notify(text: &str) {
     );
 }
 
-// Keep App::update polling jobs each frame.
-impl App {
-    fn poll(&mut self) {
-        poll_jobs(&mut self.live);
-        if self.live.undoing {
-            self.live.history = store::load_history();
-            if self.live.history.iter().all(|e| e.undone) {
-                self.live.undoing = false;
-            }
-        }
-    }
-}
-
-// Hook poll into update by wrapping. The update method above does not call poll yet.
-// Call it from a small extension used at the start of update via a free function in run loop.
-pub fn poll_app() {}
-
 static SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
 static QUIT: AtomicBool = AtomicBool::new(false);
-static FIRST: AtomicBool = AtomicBool::new(true);
-
-pub fn ensure_poll(app_update: &mut dyn FnMut()) {
-    app_update();
-    let _ = FIRST.swap(false, Ordering::SeqCst);
-}
-
-// The eframe update needs to poll. Patch by calling from paint path:
-#[allow(dead_code)]
-fn _force_poll(live: &mut Live) {
-    poll_jobs(live);
-}

@@ -59,6 +59,7 @@ arboard = "3"
 rfd = "0.15"
 wgpu = { version = "24", default-features = true }
 pollster = "0.4"
+ab_glyph = "0.2"
 
 [profile.release]
 opt-level = "z"

@@ -1,7 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use rodtune_helper::security;
-use rodtune_helper::DEFAULT_PORT;
 use std::env;
 
 fn main() {
@@ -12,7 +11,7 @@ fn main() {
     }
     #[cfg(windows)]
     {
-        std::process::exit(run_tray(&args));
+        std::process::exit(run_app(&args));
     }
     #[cfg(not(windows))]
     {
@@ -24,7 +23,7 @@ fn main() {
 fn is_cli_invocation(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),
-        Some("--scan-json" | "--apply-fix" | "--undo" | "--command" | "--startup-apply" | "--startup-toggle" | "--serve")
+        Some("--scan-json" | "--apply-fix" | "--undo" | "--command" | "--startup-apply" | "--startup-toggle" | "--serve" | "--bench-json")
     )
 }
 
@@ -60,6 +59,11 @@ fn run_cli_windows(args: &[String]) -> i32 {
         } else {
             println!("{json}");
         }
+        return 0;
+    }
+    if args.first().map(|s| s.as_str()) == Some("--bench-json") {
+        let result = rodtune_helper::win::gpu_bench::run_full(|_, _, _| {}, || false);
+        println!("{}", serde_json::to_string_pretty(&result).unwrap_or_else(|_| "{}".into()));
         return 0;
     }
     if args.first().map(|s| s.as_str()) == Some("--apply-fix") {
@@ -111,53 +115,13 @@ fn run_cli_windows(args: &[String]) -> i32 {
 }
 
 #[cfg(windows)]
-fn run_tray(args: &[String]) -> i32 {
-    use rodtune_helper::win::http::{start, ServerState, Session};
-    use rodtune_helper::win::tray;
-    use rodtune_helper::win::update;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::{Arc, Mutex};
-
-    let options = parse_options(args);
-    let session_token = options.token.unwrap_or_else(security::create_token);
-    let pairing = security::create_code();
-    let mut bound = None;
-    for port in port_candidates(options.port) {
-        let session = Session {
-            token: session_token.clone(),
-            pairing_code: pairing.clone(),
-            port,
-            local_url: options.local_url.clone(),
-        };
-        let state = Arc::new(ServerState {
-            session,
-            busy: AtomicUsize::new(0),
-            quit: AtomicBool::new(false),
-            applied: Mutex::new(Vec::new()),
-            job: Mutex::new(Default::default()),
-        });
-        if start(state.clone()).is_ok() {
-            bound = Some(state);
-            break;
-        }
-    }
-    let Some(state) = bound else {
-        eprintln!("FPSTune could not start.");
-        return 1;
-    };
-    let _ = update::check(true, false);
-    if !options.no_browser {
-        let root = options.local_url.clone().unwrap_or_else(|| format!("{}/", rodtune_helper::brand::SITE_ORIGIN));
-        let root = if root.ends_with('/') { root } else { format!("{root}/") };
-        rodtune_helper::win::process::open_url(&format!("{root}?port={}&token={}&scan=1", state.session.port, state.session.token));
-    }
-    if options.no_tray {
-        loop {
-            std::thread::sleep(std::time::Duration::from_secs(3600));
-        }
-    }
-    tray::run(state);
+fn run_app(args: &[String]) -> i32 {
+    rodtune_helper::win::migrate::migrate_from_v2();
+    let start_hidden = args.iter().any(|a| a == "--tray");
+    let _ = std::thread::spawn(|| {
+        let _ = rodtune_helper::win::update::check(true, false);
+    });
+    rodtune_helper::ui::run(start_hidden);
     0
 }
 
@@ -168,15 +132,15 @@ fn serve_headless(args: &[String]) -> i32 {
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, Mutex};
 
-    let options = parse_options(args);
+    let port = args.windows(2).find(|w| w[0] == "--port").and_then(|w| w[1].parse().ok()).unwrap_or(rodtune_helper::DEFAULT_PORT);
+    let token = args.windows(2).find(|w| w[0] == "--token").map(|w| w[1].clone()).unwrap_or_else(|| "ci-token".into());
+    let serve_ms = args.windows(2).find(|w| w[0] == "--serve-ms").and_then(|w| w[1].parse().ok()).unwrap_or(20000);
     let session = Session {
-        token: options.token.unwrap_or_else(|| "ci-token".into()),
+        token: token.clone(),
         pairing_code: "CITEST".into(),
-        port: options.port,
-        local_url: options.local_url.clone(),
+        port,
+        local_url: None,
     };
-    let token = session.token.clone();
-    let port = session.port;
     let state = Arc::new(ServerState {
         session,
         busy: AtomicUsize::new(0),
@@ -187,65 +151,10 @@ fn serve_headless(args: &[String]) -> i32 {
     if start(state).is_err() {
         return 1;
     }
+    attach_console();
     println!("READY {port} {token} CITEST");
-    std::thread::sleep(std::time::Duration::from_millis(options.serve_ms));
+    std::thread::sleep(std::time::Duration::from_millis(serve_ms));
     0
-}
-
-struct Options {
-    port: u16,
-    local_url: Option<String>,
-    token: Option<String>,
-    no_browser: bool,
-    no_tray: bool,
-    serve_ms: u64,
-}
-
-fn parse_options(args: &[String]) -> Options {
-    let mut options = Options {
-        port: DEFAULT_PORT,
-        local_url: None,
-        token: None,
-        no_browser: false,
-        no_tray: false,
-        serve_ms: 20000,
-    };
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--port" if i + 1 < args.len() => {
-                options.port = args[i + 1].parse().unwrap_or(DEFAULT_PORT);
-                i += 1;
-            }
-            "--local-url" if i + 1 < args.len() => {
-                options.local_url = Some(args[i + 1].clone());
-                i += 1;
-            }
-            "--token" if i + 1 < args.len() => {
-                options.token = Some(args[i + 1].clone());
-                i += 1;
-            }
-            "--no-browser" => options.no_browser = true,
-            "--no-tray" => options.no_tray = true,
-            "--serve-ms" if i + 1 < args.len() => {
-                options.serve_ms = args[i + 1].parse().unwrap_or(20000);
-                i += 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    options
-}
-
-fn port_candidates(preferred: u16) -> Vec<u16> {
-    let mut ports = vec![preferred];
-    for port in 47822..=47830 {
-        if port != preferred {
-            ports.push(port);
-        }
-    }
-    ports
 }
 
 fn attach_console() {
@@ -253,4 +162,9 @@ fn attach_console() {
     unsafe {
         let _ = windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS);
     }
+}
+
+#[allow(dead_code)]
+fn _keep_security() {
+    let _ = security::create_token();
 }

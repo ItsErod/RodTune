@@ -44,18 +44,29 @@ $built = Join-Path $root "helper-rs\target\release\$exeName"
 if (-not (Test-Path $built)) {
     throw "$exeName was not produced."
 }
+$setupBuilt = Join-Path $root "helper-rs\target\release\FPSTune-Setup.exe"
+if (-not (Test-Path $setupBuilt)) {
+    throw "FPSTune-Setup.exe was not produced."
+}
 
 $publish = Join-Path $root "publish"
 New-Item -ItemType Directory -Force -Path $publish | Out-Null
 $exe = Join-Path $publish $exeName
 Copy-Item $built $exe -Force
+$setup = Join-Path $publish "FPSTune-Setup.exe"
+Copy-Item $setupBuilt $setup -Force
 
 $hash = Get-FileHash -Algorithm SHA256 $exe
 $shaFile = Join-Path $publish "$exeName.sha256"
 [System.IO.File]::WriteAllText($shaFile, $hash.Hash.ToUpperInvariant())
+$setupHash = Get-FileHash -Algorithm SHA256 $setup
+$setupShaFile = Join-Path $publish "FPSTune-Setup.exe.sha256"
+[System.IO.File]::WriteAllText($setupShaFile, $setupHash.Hash.ToUpperInvariant())
 Write-Host "Output: $exe"
 Write-Host "SHA256: $($hash.Hash)"
 Write-Host "Size bytes: $((Get-Item $exe).Length)"
+Write-Host "Setup: $setup"
+Write-Host "Setup size bytes: $((Get-Item $setup).Length)"
 
 if ($Upload) {
     if ([string]::IsNullOrWhiteSpace($Tag)) {
@@ -69,7 +80,7 @@ if ($Upload) {
         if (Test-Path $webZip) { Remove-Item $webZip -Force }
         Compress-Archive -Path (Join-Path $root "web\dist\*") -DestinationPath $webZip -Force
     }
-    $assets = @($exe, $shaFile)
+    $assets = @($exe, $shaFile, $setup, $setupShaFile)
     if (Test-Path $webZip) { $assets += $webZip }
     if (Test-GhRelease -ReleaseTag $Tag) {
         Invoke-Native gh release upload $Tag @assets --clobber

@@ -3,13 +3,20 @@
 pub mod audit;
 pub mod backup;
 pub mod elevation;
+pub mod engine;
 pub mod fixes;
+pub mod gamewatch;
+pub mod gpu_bench;
 pub mod http;
 pub mod identity;
+pub mod migrate;
 pub mod process;
 pub mod registry;
+pub mod restore;
 pub mod scan;
+pub mod share;
 pub mod startup;
+pub mod store;
 pub mod tray;
 pub mod update;
 

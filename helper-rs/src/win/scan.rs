@@ -64,6 +64,7 @@ pub fn scan() -> ScanReport {
     scan_display_stability(&mut report);
     scan_tune(&mut report);
     scan_gpu_settings(&mut report);
+    scan_secure_boot(&mut report);
     report.bios_vendor = bios::detect_vendor(&report.hardware.motherboard, &report.hardware.motherboard);
     let search = search_snapshot();
     let audit_input = crate::win::audit::collect(&report);
@@ -808,6 +809,22 @@ pub fn search_snapshot() -> WindowsSearchSnapshot {
         snap.bing_search_enabled = registry::get_dword("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Search", "BingSearchEnabled").map(|v| v as i32);
     }
     snap
+}
+
+fn scan_secure_boot(report: &mut ScanReport) {
+    if let Some(value) = registry::get_dword("HKLM", r"SYSTEM\CurrentControlSet\Control\SecureBoot\State", "UEFISecureBootEnabled") {
+        report.hardware.secure_boot_enabled = Some(value == 1);
+        return;
+    }
+    let output = powershell("try { if (Confirm-SecureBootUEFI) { 'on' } else { 'off' } } catch { 'unknown' }", 8000);
+    let text = output.trim().to_ascii_lowercase();
+    report.hardware.secure_boot_enabled = if text.contains("on") {
+        Some(true)
+    } else if text.contains("off") {
+        Some(false)
+    } else {
+        None
+    };
 }
 
 fn load_overlay_keep() -> Vec<String> {

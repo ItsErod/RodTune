@@ -172,6 +172,23 @@ fn analyze_gpu(report: &mut ScanReport) {
     } else if !hw.resizable_bar_status.eq_ignore_ascii_case("Unknown") {
         report.findings.push(good("rebar-ok", "Resizable BAR", &format!("Status: {}.", hw.resizable_bar_status), "GPU"));
     }
+    match hw.secure_boot_enabled {
+        Some(false) => {
+            let mut f = finding(
+                "secure-boot",
+                "Secure Boot looks off",
+                "Secure Boot is a BIOS setting. FPSTune does not change it. Some games and anti-cheat tools expect it on.",
+                FindingSeverity::Info,
+                FixKind::None,
+                "BIOS",
+            );
+            f.bios_only = true;
+            f.score_exempt = true;
+            report.findings.push(f);
+        }
+        Some(true) => report.findings.push(good("secure-boot-ok", "Secure Boot", "Secure Boot is on.", "BIOS")),
+        None => {}
+    }
     if hw.gpu_driver_looks_old {
         let mut f = finding(
             "gpu-driver",

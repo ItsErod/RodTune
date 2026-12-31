@@ -278,6 +278,8 @@ pub struct HardwareSnapshot {
     pub resizable_bar_disabled: bool,
     pub has_discrete_gpu: bool,
     pub has_integrated_gpu: bool,
+    #[serde(default)]
+    pub secure_boot_enabled: Option<bool>,
     pub monitors: Vec<MonitorInfo>,
     pub drives: Vec<DriveInfoSnapshot>,
     pub caches: CacheSnapshot,

@@ -892,6 +892,55 @@ h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; }
   .rt-header-actions .rt-btn { min-height: 44px; }
 }
 
+.download-shell, .guide-shell {
+  min-height: 100vh;
+  background: #070b16;
+  color: #f4f7ff;
+  font-family: "Segoe UI", Inter, system-ui, sans-serif;
+}
+.download-top, .download-main, .guide-shell {
+  width: min(100% - 32px, 880px);
+  margin: 0 auto;
+}
+.download-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 22px 0;
+}
+.download-brand { display: flex; gap: 10px; align-items: center; }
+.download-mark {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid #3ecbff;
+  box-shadow: 0 0 18px rgba(62, 203, 255, 0.7);
+}
+.download-link, .download-secondary { color: #9cb0cc; }
+.download-main { padding: 48px 0 80px; }
+.download-kicker { color: #3ecbff; letter-spacing: 0.12em; text-transform: uppercase; font-size: 12px; }
+.download-main h1 { font-size: clamp(36px, 6vw, 64px); line-height: 1.05; margin: 12px 0; }
+.download-lead { color: #9cb0cc; font-size: 18px; max-width: 640px; }
+.download-actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 28px 0; }
+.download-primary, .download-secondary, .guide-next {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0 20px; border-radius: 14px; text-decoration: none; border: 0;
+}
+.download-primary, .guide-next { background: #1d8fe0; color: white; font-weight: 700; }
+.download-secondary { border: 1px solid #2a3b58; }
+.download-points { color: #c5d2e6; display: grid; gap: 8px; padding-left: 18px; }
+.guide-shell { padding: 28px 0 48px; }
+.guide-kicker, .guide-step, .guide-brand { color: #9cb0cc; }
+.guide-progress { display: flex; gap: 8px; margin: 16px 0; }
+.guide-progress span { flex: 1; height: 6px; border-radius: 99px; background: #1b2740; }
+.guide-progress span.on { background: #3ecbff; }
+.guide-shell h1 { font-size: 36px; margin: 8px 0; }
+.guide-diagram { margin: 20px 0; }
+.guide-screen {
+  background: #12080c; border: 1px solid #3a1d28; border-radius: 18px; min-height: 220px; padding: 16px;
+}
+.guide-bar { color: #ff4d6d; font-size: 13px; margin-bottom: 24px; }
+.guide-sentence { font-size: 22px; line-height: 1.4; }
+.guide-next { width: 100%; margin-top: 24px; font-size: 20px; min-height: 56px; }
+
 @media (max-width: 420px) {
   .rt-app { width: calc(100% - 32px); }
   .rt-tabbar button { font-size: 14px; padding: 4px 1px; }

@@ -5,5 +5,5 @@
   "discordClientId": "1585326949662859286",
   "historyEndpoint": "/api/history",
   "adminEndpoint": "/api/admin",
-  "latestHelperVersion": "2.0.0"
+  "latestHelperVersion": "3.0.0"
 }

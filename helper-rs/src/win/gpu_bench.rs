@@ -45,7 +45,7 @@ async fn render_scene_async(
     progress: &mut impl FnMut(f32, &str, f32),
     should_pause: &mut impl FnMut() -> bool,
 ) -> Result<(Vec<f32>, String, bool), String> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
         backends: wgpu::Backends::DX12 | wgpu::Backends::VULKAN | wgpu::Backends::GL,
         ..Default::default()
     });

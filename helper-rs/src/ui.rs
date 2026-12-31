@@ -108,6 +108,16 @@ impl Live {
 }
 
 pub fn run(start_hidden: bool) {
+    if try_run(start_hidden, eframe::Renderer::Wgpu).is_ok() {
+        return;
+    }
+    if let Err(err) = try_run(start_hidden, eframe::Renderer::Glow) {
+        let path = std::env::temp_dir().join("fpstune-ui-error.txt");
+        let _ = std::fs::write(path, format!("{err}"));
+    }
+}
+
+fn try_run(start_hidden: bool, renderer: eframe::Renderer) -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1080.0, 700.0])
@@ -116,19 +126,17 @@ pub fn run(start_hidden: bool) {
             .with_transparent(false)
             .with_visible(!start_hidden)
             .with_title("FPSTune"),
+        renderer,
         ..Default::default()
     };
-    if let Err(err) = eframe::run_native(
+    eframe::run_native(
         "FPSTune",
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
             Ok(Box::new(App { live: Live::new(), started: Instant::now(), tray_ready: false }))
         }),
-    ) {
-        let path = std::env::temp_dir().join("fpstune-ui-error.txt");
-        let _ = std::fs::write(path, format!("{err}"));
-    }
+    )
 }
 
 struct App {
@@ -313,15 +321,18 @@ fn results(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.vertical_centered(|ui| {
         ui.label(RichText::new("Optimization complete").color(TEXT).size(36.0).strong());
         ui.add_space(8.0);
-        let before_fps = live.bench_before.as_ref().map(|b| b.avg_fps.round() as i32).unwrap_or(outcome.before_score);
-        let after_fps = live.bench_after.as_ref().map(|b| b.avg_fps.round() as i32).unwrap_or(outcome.after_score);
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{before_fps}")).color(TEXT).size(52.0).strong());
-            ui.label(RichText::new("  to  ").color(MUTED).size(22.0));
-            ui.label(RichText::new(format!("{after_fps}")).color(TEXT).size(52.0).strong());
-            let gain = bench::fps_gain_percent(before_fps as f32, after_fps as f32);
-            ui.label(RichText::new(format!("  {gain:+}%")).color(CYAN).size(22.0).strong());
-        });
+        if let (Some(before), Some(after)) = (&live.bench_before, &live.bench_after) {
+            let before_fps = before.avg_fps.round() as i32;
+            let after_fps = after.avg_fps.round() as i32;
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{before_fps}")).color(TEXT).size(52.0).strong());
+                ui.label(RichText::new("  to  ").color(MUTED).size(22.0));
+                ui.label(RichText::new(format!("{after_fps}")).color(TEXT).size(52.0).strong());
+                let gain = bench::fps_gain_percent(before.avg_fps, after.avg_fps);
+                ui.label(RichText::new(format!("  {gain:+}%")).color(CYAN).size(22.0).strong());
+            });
+            ui.label(RichText::new(format!("1% low {:.0} to {:.0}, bench score {} to {}", before.one_percent_low, after.one_percent_low, before.score, after.score)).color(MUTED).size(15.0));
+        }
         ui.label(RichText::new(format!("Performance score  {}  to  {}", outcome.before_score, live.score_shown.round() as i32)).color(MUTED).size(16.0));
         ui.add_space(12.0);
         ui.label(RichText::new("What changed").color(TEXT).size(20.0).strong());
@@ -713,18 +724,20 @@ fn poll_jobs(live: &mut Live) {
             *guard = None;
         }
     }
-    if let Ok(guard) = BENCH_PROGRESS.lock() {
-        if let Some(progress) = guard.as_ref() {
-            if let Ok(slot) = progress.lock() {
-                live.bench_progress = slot.0;
-                live.bench_label = slot.1.clone();
-                live.bench_live = slot.2.clone();
-            }
-        }
-    }
     let finished_bench = BENCH_DONE.lock().ok().and_then(|guard| {
         guard.as_ref().and_then(|done| done.lock().ok().and_then(|mut slot| slot.take()))
     });
+    if finished_bench.is_none() {
+        if let Ok(guard) = BENCH_PROGRESS.lock() {
+            if let Some(progress) = guard.as_ref() {
+                if let Ok(slot) = progress.lock() {
+                    live.bench_progress = slot.0;
+                    live.bench_label = slot.1.clone();
+                    live.bench_live.avg_fps = slot.2.avg_fps;
+                }
+            }
+        }
+    }
     if let Some(result) = finished_bench {
         live.bench_live = result.clone();
         if live.bench_is_after {
@@ -738,7 +751,12 @@ fn poll_jobs(live: &mut Live) {
         }
         store::save_settings(&live.settings);
         live.bench_running = false;
+        live.bench_progress = 1.0;
+        live.bench_label = "Benchmark complete".into();
         if let Ok(mut guard) = BENCH_DONE.lock() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = BENCH_PROGRESS.lock() {
             *guard = None;
         }
     }

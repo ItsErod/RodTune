@@ -38,6 +38,8 @@ pub struct FrameTap {
     stop: Arc<AtomicBool>,
     handle: CONTROLTRACE_HANDLE,
     started: bool,
+    helper: bool,
+    read_at: u64,
 }
 
 impl FrameTap {
@@ -53,17 +55,21 @@ impl FrameTap {
         let _ = QPC_FREQ.set(freq.max(1));
         let stop = Arc::new(AtomicBool::new(false));
         let stop_t = stop.clone();
-        let handle = match start_session() {
-            Ok(handle) => handle,
-            Err(_) => return None,
-        };
-        let _ = std::thread::Builder::new().name("fpstune-etw".into()).spawn(move || {
-            let _ = consume(stop_t);
-        });
-        Some(Self { stop, handle, started: true })
+        match start_session() {
+            Ok(handle) => {
+                let _ = std::thread::Builder::new().name("fpstune-etw".into()).spawn(move || {
+                    let _ = consume(stop_t);
+                });
+                Some(Self { stop, handle, started: true, helper: false, read_at: 0 })
+            }
+            Err(_) => start_helper(game_pid, stop),
+        }
     }
 
     pub fn drain_frames(&mut self) -> Vec<f32> {
+        if self.helper {
+            return read_helper_frames(&mut self.read_at);
+        }
         STATE
             .lock()
             .ok()
@@ -76,10 +82,106 @@ impl FrameTap {
             return;
         }
         self.stop.store(true, Ordering::SeqCst);
-        stop_session(self.handle);
+        if self.helper {
+            crate::win::trace_setup::request_helper_stop();
+        } else {
+            stop_session(self.handle);
+        }
         self.started = false;
         GAME_PID.store(0, Ordering::SeqCst);
     }
+}
+
+pub fn probe_start() -> bool {
+    match start_session() {
+        Ok(handle) => {
+            stop_session(handle);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+pub fn run_helper() {
+    let pid = std::fs::read_to_string(crate::win::trace_setup::pid_path())
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    if pid == 0 {
+        return;
+    }
+    let Some(mut tap) = FrameTap::start_local(pid) else { return };
+    let path = crate::win::trace_setup::frames_path();
+    let _ = std::fs::write(&path, []);
+    loop {
+        if crate::win::trace_setup::stop_path().exists() {
+            break;
+        }
+        if crate::win::gamewatch::active_game().map(|g| g.0) != Some(pid) {
+            break;
+        }
+        let frames = tap.drain_frames();
+        if !frames.is_empty() {
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                use std::io::Write;
+                for frame in frames {
+                    let _ = file.write_all(&frame.to_le_bytes());
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    tap.stop();
+}
+
+impl FrameTap {
+    fn start_local(game_pid: u32) -> Option<FrameTap> {
+        GAME_PID.store(game_pid, Ordering::SeqCst);
+        if let Ok(mut slot) = STATE.lock() {
+            *slot = Some(TapState { last_qpc: 0, frames: Vec::new() });
+        }
+        let mut freq = 0i64;
+        unsafe {
+            let _ = QueryPerformanceFrequency(&mut freq);
+        }
+        let _ = QPC_FREQ.set(freq.max(1));
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_t = stop.clone();
+        let handle = start_session().ok()?;
+        let _ = std::thread::Builder::new().name("fpstune-etw".into()).spawn(move || {
+            let _ = consume(stop_t);
+        });
+        Some(FrameTap { stop, handle, started: true, helper: false, read_at: 0 })
+    }
+}
+
+fn start_helper(game_pid: u32, stop: Arc<AtomicBool>) -> Option<FrameTap> {
+    let _ = std::fs::create_dir_all(crate::win::local_root());
+    let _ = std::fs::write(crate::win::trace_setup::pid_path(), game_pid.to_string());
+    if !crate::win::trace_setup::start_helper_task() {
+        return None;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    Some(FrameTap {
+        stop,
+        handle: CONTROLTRACE_HANDLE::default(),
+        started: true,
+        helper: true,
+        read_at: 0,
+    })
+}
+
+fn read_helper_frames(read_at: &mut u64) -> Vec<f32> {
+    let Ok(bytes) = std::fs::read(crate::win::trace_setup::frames_path()) else { return Vec::new() };
+    let start = (*read_at as usize).min(bytes.len());
+    let mut frames = Vec::new();
+    let mut i = start;
+    while i + 4 <= bytes.len() {
+        frames.push(f32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]));
+        i += 4;
+    }
+    *read_at = i as u64;
+    frames
 }
 
 impl Drop for FrameTap {

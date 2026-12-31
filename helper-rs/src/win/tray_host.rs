@@ -27,6 +27,7 @@ pub fn run(start_ui: bool) {
         let _ = crate::win::update::check(true, false);
     });
     spawn_background();
+    crate::win::trace_setup::ensure_from_tray();
     crate::win::logger::spawn();
     if start_ui {
         launch_ui();
@@ -40,6 +41,17 @@ pub fn launch_ui() {
     }
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::process::Command::new(exe).arg("--ui").spawn();
+    }
+}
+
+fn launch_flyout() {
+    unsafe {
+        if FindWindowW(None, w!("FPSTune tray")).is_ok() {
+            return;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).arg("--flyout").spawn();
     }
 }
 
@@ -95,7 +107,7 @@ fn run_tray_loop() {
         }
         if let Ok(ev) = TrayIconEvent::receiver().try_recv() {
             if matches!(ev, TrayIconEvent::Click { .. } | TrayIconEvent::DoubleClick { .. }) {
-                launch_ui();
+                launch_flyout();
             }
         }
         if let Ok(ev) = MenuEvent::receiver().try_recv() {

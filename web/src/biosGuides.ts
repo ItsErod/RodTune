@@ -120,8 +120,7 @@ export function guideSteps(topic: string, brand: string): GuideStep[] {
     );
   } else if (brand === "asus") {
     steps.push(
-      { title: "Open EZ Mode", sentence: "Stay on EZ Mode if you see it. The memory profile control is on that first screen.", diagram: "asus-ez" },
-      { title: "Open Ai Overclock Tuner", sentence: "Open Ai Overclock Tuner, the same control some boards call D.O.C.P. or EXPO.", diagram: "asus-aico" },
+      { title: "Open Ai Overclock Tuner", sentence: "Open Ai Overclock Tuner.", diagram: "asus-aico" },
       { title: "Pick the kit profile", sentence: "Choose the XMP, EXPO, or D.O.C.P. profile that matches the RAM kit.", diagram: "asus-profile" }
     );
   } else if (brand === "msi") {

@@ -37,8 +37,9 @@ jobs:
           $setup = Join-Path $pwd "helper-rs/target/release/FPSTune-Setup.exe"
           if (-not (Test-Path $setup)) { throw "FPSTune-Setup.exe was not built." }
           $scanPath = Join-Path $pwd "scan.json"
-          & $exe --scan-json $scanPath
-          if ($LASTEXITCODE -ne 0) { throw "Scan failed." }
+          $scanProc = Start-Process -FilePath $exe -ArgumentList @("--scan-json", $scanPath) -Wait -PassThru -NoNewWindow
+          if ($scanProc.ExitCode -ne 0) { throw "Scan failed." }
+          if (-not (Test-Path $scanPath)) { throw "Scan did not write scan.json." }
           $scan = Get-Content $scanPath -Raw | ConvertFrom-Json
           if ($null -eq $scan.healthScore) { throw "Scan report is missing healthScore." }
           if ($scan.hardware.ramSpeedDisplay -and $scan.hardware.ramSpeedDisplay -match '^\d+ MHz$' -and $scan.hardware.ramSpeedDisplay -notmatch 'MT/s') {

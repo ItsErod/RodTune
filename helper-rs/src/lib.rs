@@ -26,7 +26,7 @@ pub mod ui;
 #[cfg(windows)]
 pub mod win;
 
-pub const VERSION: &str = "3.0.0";
+pub const VERSION: &str = "3.0.1";
 pub const PRODUCTION_ORIGIN: &str = brand::SITE_ORIGIN;
 pub const LEGACY_ORIGIN: &str = "https://rodtune.erod.dev";
 pub const DEFAULT_PORT: u16 = 47821;

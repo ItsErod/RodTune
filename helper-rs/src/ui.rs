@@ -11,9 +11,6 @@ use crate::win::store;
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Frame, Layout, Pos2, RichText, Sense, Stroke, Vec2,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -149,8 +146,6 @@ struct App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if !self.tray_ready {
-            spawn_tray();
-            spawn_background(ctx.clone());
             self.tray_ready = true;
             refresh_temps(&mut self.live);
         }
@@ -178,10 +173,6 @@ impl eframe::App for App {
             if !self.live.history.is_empty() && self.live.history.iter().all(|e| e.undone) {
                 self.live.undoing = false;
             }
-        }
-        if SHOW_WINDOW.swap(false, Ordering::SeqCst) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         paint_chrome(ctx, &mut self.live);
         egui::CentralPanel::default().frame(Frame::NONE.fill(BG)).show(ctx, |ui| {
@@ -228,7 +219,7 @@ fn paint_chrome(ctx: &egui::Context, live: &mut Live) {
             ui.label(RichText::new("FPSTune").color(TEXT).size(15.0).strong());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.add(egui::Button::new(RichText::new("X").color(MUTED)).frame(false)).clicked() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 if ui.add(egui::Button::new(RichText::new("□").color(MUTED)).frame(false)).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
@@ -1056,89 +1047,3 @@ fn set_startup(on: bool) {
     }
 }
 
-fn spawn_tray() {
-    std::thread::spawn(|| {
-        let icon = load_icon();
-        let menu = Menu::new();
-        let open = MenuItem::new("Open FPSTune", true, None);
-        let scan = MenuItem::new("Optimize", true, None);
-        let quit = MenuItem::new("Quit", true, None);
-        let _ = menu.append(&open);
-        let _ = menu.append(&scan);
-        let _ = menu.append(&quit);
-        let tray = TrayIconBuilder::new()
-            .with_tooltip("FPSTune")
-            .with_icon(icon)
-            .with_menu(Box::new(menu))
-            .build();
-        let Ok(_tray) = tray else { return };
-        loop {
-            if QUIT.load(Ordering::SeqCst) {
-                break;
-            }
-            if let Ok(event) = TrayIconEvent::receiver().try_recv() {
-                if matches!(event, TrayIconEvent::Click { .. } | TrayIconEvent::DoubleClick { .. }) {
-                    SHOW_WINDOW.store(true, Ordering::SeqCst);
-                }
-            }
-            if let Ok(event) = MenuEvent::receiver().try_recv() {
-                if event.id == open.id() || event.id == scan.id() {
-                    SHOW_WINDOW.store(true, Ordering::SeqCst);
-                } else if event.id == quit.id() {
-                    QUIT.store(true, Ordering::SeqCst);
-                    std::process::exit(0);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(120));
-        }
-    });
-}
-
-fn load_icon() -> Icon {
-    let bytes = include_bytes!("../assets/app.ico");
-    if let Ok(img) = image::load_from_memory(bytes) {
-        let rgba = img.to_rgba8();
-        let (w, h) = rgba.dimensions();
-        if let Ok(icon) = Icon::from_rgba(rgba.into_raw(), w, h) {
-            return icon;
-        }
-    }
-    Icon::from_rgba(vec![62, 203, 255, 255], 1, 1).unwrap_or_else(|_| {
-        Icon::from_rgba(vec![0, 0, 0, 255], 1, 1).expect("tray icon")
-    })
-}
-
-fn spawn_background(ctx: egui::Context) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(45));
-        let settings = store::load_settings();
-        if !settings.auto_fix_background {
-            continue;
-        }
-        if settings.never_run_in_game && crate::win::gamewatch::game_running() {
-            continue;
-        }
-        if let Some(outcome) = engine::background_safe_pass() {
-            if settings.notifications {
-                let count = outcome.applied.iter().filter(|f| f.ok).count();
-                if count > 0 {
-                    notify(&format!("Fixed {count} things slowing your games down"));
-                }
-            }
-            ctx.request_repaint();
-        }
-    });
-}
-
-fn notify(text: &str) {
-    let _ = crate::win::process::powershell(
-        &format!(
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; $xml = New-Object Windows.Data.Xml.Dom.XmlDocument; $xml.LoadXml('<toast><visual><binding template=\"ToastGeneric\"><text>FPSTune</text><text>{}</text></binding></visual></toast>'); $toast = [Windows.UI.Notifications.ToastNotification]::new($xml); [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('FPSTune').Show($toast)",
-            text.replace('\'', "")
-        ),
-        8000,
-    );
-}
-
-static SHOW_WINDOW: AtomicBool = AtomicBool::new(false);
-static QUIT: AtomicBool = AtomicBool::new(false);

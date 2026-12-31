@@ -1,4 +1,4 @@
-# Moving from FPSTune v2.x to v3.0.0
+# Moving from FPSTune v2.x to v3.0.1
 
 v3 is a desktop app with its own window. Existing users do not download anything again.
 

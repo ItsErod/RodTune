@@ -117,11 +117,12 @@ fn run_cli_windows(args: &[String]) -> i32 {
 #[cfg(windows)]
 fn run_app(args: &[String]) -> i32 {
     rodtune_helper::win::migrate::migrate_from_v2();
-    let start_hidden = args.iter().any(|a| a == "--tray");
-    let _ = std::thread::spawn(|| {
-        let _ = rodtune_helper::win::update::check(true, false);
-    });
-    rodtune_helper::ui::run(start_hidden);
+    if args.iter().any(|a| a == "--ui") {
+        rodtune_helper::ui::run(false);
+        return 0;
+    }
+    let tray_only = args.iter().any(|a| a == "--tray" || a == "--no-browser");
+    rodtune_helper::win::tray_host::run(!tray_only);
     0
 }
 

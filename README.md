@@ -88,7 +88,7 @@ Deploy the existing Cloudflare Worker with `web/dist`. Keep `fpstune.erod.dev` a
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v3.0.0
+.\scripts\build-helper.ps1 -Upload -Tag v3.0.1
 ```
 
 Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.

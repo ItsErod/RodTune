@@ -18,6 +18,7 @@ pub mod share;
 pub mod startup;
 pub mod store;
 pub mod tray;
+pub mod tray_host;
 pub mod update;
 
 use std::path::PathBuf;

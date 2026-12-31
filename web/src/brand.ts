@@ -6,4 +6,4 @@ export const EXE_NAME = product.exeName;
 export const SITE_ORIGIN = product.siteOrigin;
 export const DOWNLOAD_URL = product.downloadUrl;
 export const SETUP_URL = "https://github.com/ItsErod/RodTune/releases/latest/download/FPSTune-Setup.exe";
-export const APP_VERSION = "3.0.0";
+export const APP_VERSION = "3.0.1";

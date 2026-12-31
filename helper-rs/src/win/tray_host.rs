@@ -27,6 +27,7 @@ pub fn run(start_ui: bool) {
         let _ = crate::win::update::check(true, false);
     });
     spawn_background();
+    crate::win::logger::spawn();
     if start_ui {
         launch_ui();
     }

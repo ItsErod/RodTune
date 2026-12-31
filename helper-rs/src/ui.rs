@@ -31,6 +31,8 @@ enum Screen {
     History,
     Settings,
     Bios,
+    Play,
+    Report,
 }
 
 struct Live {
@@ -64,12 +66,19 @@ struct Live {
     temps: (Option<f64>, Option<f64>, String, String, f64),
     webhook_draft: String,
     status: String,
+    play_note: String,
+    confirm_move: Option<String>,
 }
 
 impl Live {
     fn new() -> Self {
         let settings = store::load_settings();
         let screen = if settings.onboarding_done { Screen::Home } else { Screen::Onboarding };
+        Self::with_screen(screen)
+    }
+
+    fn with_screen(screen: Screen) -> Self {
+        let settings = store::load_settings();
         Self {
             screen,
             webhook_draft: settings.discord_webhook.clone(),
@@ -101,21 +110,31 @@ impl Live {
             busy: false,
             temps: (None, None, "Unknown GPU".into(), "Unknown CPU".into(), 0.0),
             status: String::new(),
+            play_note: String::new(),
+            confirm_move: None,
         }
     }
 }
 
 pub fn run(start_hidden: bool) {
-    if try_run(start_hidden, eframe::Renderer::Wgpu).is_ok() {
+    run_on(start_hidden, Screen::Home);
+}
+
+pub fn run_report() {
+    run_on(false, Screen::Report);
+}
+
+fn run_on(start_hidden: bool, screen: Screen) {
+    if try_run(start_hidden, screen, eframe::Renderer::Wgpu).is_ok() {
         return;
     }
-    if let Err(err) = try_run(start_hidden, eframe::Renderer::Glow) {
+    if let Err(err) = try_run(start_hidden, screen, eframe::Renderer::Glow) {
         let path = std::env::temp_dir().join("fpstune-ui-error.txt");
         let _ = std::fs::write(path, format!("{err}"));
     }
 }
 
-fn try_run(start_hidden: bool, renderer: eframe::Renderer) -> Result<(), eframe::Error> {
+fn try_run(start_hidden: bool, screen: Screen, renderer: eframe::Renderer) -> Result<(), eframe::Error> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 640.0])
@@ -132,7 +151,11 @@ fn try_run(start_hidden: bool, renderer: eframe::Renderer) -> Result<(), eframe:
         options,
         Box::new(|cc| {
             install_fonts(&cc.egui_ctx);
-            Ok(Box::new(App { live: Live::new(), started: Instant::now(), tray_ready: false }))
+            let mut live = if screen == Screen::Report { Live::with_screen(Screen::Report) } else { Live::new() };
+            if screen == Screen::Report {
+                live.screen = Screen::Report;
+            }
+            Ok(Box::new(App { live, started: Instant::now(), tray_ready: false }))
         }),
     )
 }
@@ -187,6 +210,8 @@ impl eframe::App for App {
                 Screen::History => history(ui, ctx, &mut self.live),
                 Screen::Settings => settings(ui, &mut self.live),
                 Screen::Bios => bios(ui, ctx, &mut self.live),
+                Screen::Play => play(ui, &mut self.live),
+                Screen::Report => report(ui, &mut self.live),
             }
         });
         if let Some(text) = self.live.toast.clone() {
@@ -229,6 +254,7 @@ fn paint_chrome(ctx: &egui::Context, live: &mut Live) {
                 }
                 ui.add_space(8.0);
                 nav(ui, live, "Settings", Screen::Settings);
+                nav(ui, live, "Play", Screen::Play);
                 nav(ui, live, "History", Screen::History);
                 nav(ui, live, "Home", Screen::Home);
             });
@@ -289,6 +315,9 @@ fn home(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
           ui.horizontal(|ui| {
             if pill_button(ui, "Benchmark").clicked() {
                 live.screen = Screen::Benchmark;
+            }
+            if pill_button(ui, "Play tools").clicked() {
+                live.screen = Screen::Play;
             }
             if pill_button(ui, "Fix in BIOS").clicked() {
                 live.bios_topic = if live.report.as_ref().is_some_and(|r| r.hardware.xmp_likely_off) {
@@ -605,8 +634,9 @@ fn settings(ui: &mut egui::Ui, live: &mut Live) {
     ui.label(RichText::new("Settings").color(TEXT).size(34.0).strong());
     ui.add_space(12.0);
     toggle(ui, "Auto-fix safe issues in the background", &mut live.settings.auto_fix_background);
-    toggle(ui, "Never run while a game is open", &mut live.settings.never_run_in_game);
+    toggle(ui, "Never apply fixes while a game is open", &mut live.settings.never_run_in_game);
     toggle(ui, "Notifications", &mut live.settings.notifications);
+    toggle(ui, "Share score and FPS on the friends leaderboard", &mut live.settings.leaderboard_opt_in);
     toggle(ui, "Start with Windows", &mut live.settings.start_with_windows);
     toggle(ui, "Advanced fixes", &mut live.settings.advanced_fixes);
     ui.label(RichText::new("These changes may affect system stability.").color(MUTED).size(13.0));
@@ -1045,5 +1075,161 @@ fn set_startup(on: bool) {
         crate::win::registry::delete_value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", "FPSTune");
         crate::win::registry::delete_value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", "RodTune");
     }
+}
+
+fn report(ui: &mut egui::Ui, live: &mut Live) {
+    ui.label(RichText::new("After-game report").color(TEXT).size(34.0).strong());
+    ui.add_space(10.0);
+    match crate::win::logger::load_last_report() {
+        Some(session) => {
+            ui.label(RichText::new(&session.game).color(CYAN).size(20.0));
+            ui.label(RichText::new(crate::session::plain_summary(&session)).color(TEXT).size(16.0));
+            ui.add_space(8.0);
+            ui.label(RichText::new(format!("Stutter events: {}", session.stutter_count)).color(MUTED));
+            if session.frame_source != "etw present" {
+                ui.label(RichText::new("Frame times need a Windows trace session. Ping and system samples were still logged.").color(MUTED).size(13.0));
+            }
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for hitch in session.hitches.iter().take(12) {
+                    ui.label(RichText::new(format!("{:.0} ms, {}", hitch.frame_ms, hitch.cause)).color(TEXT).size(15.0));
+                    ui.label(RichText::new(&hitch.explanation).color(MUTED).size(13.0));
+                    if let Some(fix) = &hitch.fix {
+                        ui.label(RichText::new(fix).color(CYAN).size(13.0));
+                    }
+                    ui.add_space(6.0);
+                }
+            });
+        }
+        None => {
+            ui.label(RichText::new("No game session is saved yet. Leave FPSTune in the tray while you play.").color(MUTED));
+        }
+    }
+    if pill_button(ui, "Open Play tools").clicked() {
+        live.screen = Screen::Play;
+    }
+}
+
+fn play(ui: &mut egui::Ui, live: &mut Live) {
+    ui.label(RichText::new("Play tools").color(TEXT).size(34.0).strong());
+    ui.label(RichText::new("Logging stays light during a match. Fixes wait until the game closes.").color(MUTED).size(14.0));
+    ui.add_space(8.0);
+    egui::ScrollArea::vertical().max_height(470.0).show(ui, |ui| {
+        ui.label(RichText::new("Stutter detective").color(CYAN).size(18.0));
+        if let Some(session) = crate::win::logger::load_last_report() {
+            ui.label(RichText::new(crate::session::plain_summary(&session)).color(TEXT));
+            for hitch in session.hitches.iter().take(6) {
+                ui.label(RichText::new(format!("{}: {}", hitch.cause, hitch.explanation)).color(MUTED).size(13.0));
+            }
+        } else {
+            ui.label(RichText::new("No hitch log yet.").color(MUTED));
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Per-game profiles").color(CYAN).size(18.0));
+        for profile in crate::win::profiles::list() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{}: {}", profile.title, profile.summary)).color(TEXT).size(14.0));
+                if pill_button(ui, "Apply").clicked() {
+                    live.play_note = crate::win::profiles::apply(profile.id).unwrap_or_else(|e| e);
+                }
+                if pill_button(ui, "Undo").clicked() {
+                    live.play_note = crate::win::profiles::undo(profile.id).unwrap_or_else(|e| e);
+                }
+            });
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Input lag check").color(CYAN).size(18.0));
+        if pill_button(ui, "Check input lag").clicked() {
+            live.play_note = crate::win::inputlag::check().summary;
+        }
+        if pill_button(ui, "Apply safe tweaks").clicked() {
+            live.play_note = crate::win::inputlag::apply_safe().unwrap_or_else(|e| e);
+        }
+        if pill_button(ui, "Undo input tweaks").clicked() {
+            live.play_note = crate::win::inputlag::undo().unwrap_or_else(|e| e);
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Ping watch").color(CYAN).size(18.0));
+        if let Some(session) = crate::win::pingwatch::last_session_network() {
+            ui.label(RichText::new(format!("Last match ping spikes: {}, packet loss samples: {}", session.ping_spikes, session.packet_loss_count)).color(TEXT));
+        }
+        if pill_button(ui, "Test DNS resolvers").clicked() {
+            let results = crate::win::pingwatch::benchmark_dns();
+            live.play_note = crate::win::pingwatch::best_dns(&results)
+                .map(|best| format!("Fastest DNS: {} ({}) at {:.0} ms", best.name, best.server, best.ms.unwrap_or(0.0)))
+                .unwrap_or_else(|| "DNS tests did not return a time.".into());
+        }
+        if pill_button(ui, "Use fastest DNS").clicked() {
+            let results = crate::win::pingwatch::benchmark_dns();
+            live.play_note = crate::win::pingwatch::best_dns(&results)
+                .map(|best| crate::win::pingwatch::apply_dns(&best.server).unwrap_or_else(|e| e))
+                .unwrap_or_else(|| "No DNS result to apply.".into());
+        }
+        if pill_button(ui, "Undo DNS").clicked() {
+            live.play_note = crate::win::pingwatch::undo_dns().unwrap_or_else(|e| e);
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Driver watch").color(CYAN).size(18.0));
+        if pill_button(ui, "Check GPU driver").clicked() {
+            live.play_note = crate::win::drivers::check().summary;
+        }
+        if pill_button(ui, "Roll back driver").clicked() {
+            live.play_note = crate::win::drivers::rollback().unwrap_or_else(|e| e);
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Smart cleanup").color(CYAN).size(18.0));
+        if pill_button(ui, "Find junk and old games").clicked() {
+            let items = crate::win::cleanup::scan_items();
+            live.play_note = if items.is_empty() {
+                "No junk or old games stood out.".into()
+            } else {
+                items.iter().take(4).map(|i| format!("{} ({})", i.detail, i.path)).collect::<Vec<_>>().join(" | ")
+            };
+            if let Some(game) = items.iter().find(|i| i.kind == "old-game") {
+                live.confirm_move = Some(game.path.clone());
+            }
+            if let Some(junk) = items.iter().find(|i| i.kind == "junk") {
+                live.status = junk.path.clone();
+            }
+        }
+        if !live.status.is_empty() && live.screen == Screen::Play {
+            ui.label(RichText::new(format!("Clean {}?", live.status)).color(TEXT));
+            if pill_button(ui, "Tap to clean junk").clicked() {
+                live.play_note = crate::win::cleanup::clean_junk(&live.status).unwrap_or_else(|e| e);
+            }
+            if pill_button(ui, "Undo junk clean").clicked() {
+                live.play_note = crate::win::cleanup::undo_junk(&live.status).unwrap_or_else(|e| e);
+            }
+        }
+        if let Some(path) = live.confirm_move.clone() {
+            ui.label(RichText::new(format!("Move {path} to {}?", crate::win::cleanup::fastest_drive())).color(TEXT));
+            if pill_button(ui, "Tap to move").clicked() {
+                live.play_note = crate::win::cleanup::move_game(&path).unwrap_or_else(|e| e);
+                live.confirm_move = None;
+            }
+        }
+        if pill_button(ui, "Undo last move").clicked() {
+            live.play_note = crate::win::cleanup::undo_move().unwrap_or_else(|e| e);
+        }
+        ui.add_space(10.0);
+        ui.label(RichText::new("Weekly recap").color(CYAN).size(18.0));
+        let recap = crate::win::recap::weekly();
+        ui.label(RichText::new(&recap.summary).color(TEXT));
+        if pill_button(ui, "Share to leaderboard").clicked() {
+            let score = live.settings.last_after_score.unwrap_or(0);
+            live.play_note = crate::win::recap::submit(score, recap.avg_fps).unwrap_or_else(|e| e);
+        }
+        if pill_button(ui, "Load leaderboard").clicked() {
+            let rows = crate::win::recap::fetch();
+            live.play_note = if rows.is_empty() {
+                "Leaderboard is empty or offline.".into()
+            } else {
+                rows.iter().take(5).map(|r| format!("{} {:.0} FPS", r.display_name, r.avg_fps)).collect::<Vec<_>>().join(", ")
+            };
+        }
+        if !live.play_note.is_empty() {
+            ui.add_space(8.0);
+            ui.label(RichText::new(&live.play_note).color(MUTED).size(13.0));
+        }
+    });
 }
 

@@ -2,15 +2,23 @@
 
 pub mod audit;
 pub mod backup;
+pub mod cleanup;
+pub mod drivers;
 pub mod elevation;
 pub mod engine;
+pub mod etw_frames;
 pub mod fixes;
 pub mod gamewatch;
 pub mod gpu_bench;
 pub mod http;
 pub mod identity;
+pub mod inputlag;
+pub mod logger;
 pub mod migrate;
+pub mod pingwatch;
 pub mod process;
+pub mod profiles;
+pub mod recap;
 pub mod registry;
 pub mod restore;
 pub mod scan;

@@ -69,20 +69,39 @@ pub fn fullscreen_app() -> bool {
 }
 
 pub fn known_game_process() -> bool {
-    let output = crate::win::process::run("tasklist", "/FO CSV /NH", 8000);
-    for line in output.lines() {
-        let name = line.split(',').next().unwrap_or("").trim_matches('"').to_ascii_lowercase();
-        if name.is_empty() {
-            continue;
+    active_game().is_some()
+}
+
+pub fn active_game() -> Option<(u32, String)> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        if Process32FirstW(snap, &mut entry).is_err() {
+            let _ = windows::Win32::Foundation::CloseHandle(snap);
+            return None;
         }
-        if catalog::match_game(&name).is_some() {
-            return true;
+        loop {
+            let name = String::from_utf16_lossy(&entry.szExeFile)
+                .trim_end_matches('\0')
+                .to_ascii_lowercase();
+            if catalog::match_game(&name).is_some() || EXTRA_GAMES.iter().any(|token| name.contains(token)) {
+                let pid = entry.th32ProcessID;
+                let _ = windows::Win32::Foundation::CloseHandle(snap);
+                return Some((pid, name));
+            }
+            if Process32NextW(snap, &mut entry).is_err() {
+                break;
+            }
         }
-        if EXTRA_GAMES.iter().any(|token| name.contains(token)) {
-            return true;
-        }
+        let _ = windows::Win32::Foundation::CloseHandle(snap);
     }
-    false
+    None
 }
 
 #[cfg(test)]

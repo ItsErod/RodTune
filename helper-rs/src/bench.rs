@@ -119,8 +119,14 @@ pub fn run_cpu(seconds: f32, mut should_pause: impl FnMut() -> bool) -> (f32, bo
     let mut ops = 0u64;
     let mut paused = false;
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut last_pause_check = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut pause_now = false;
     while start.elapsed() < budget {
-        if should_pause() {
+        if last_pause_check.elapsed() >= std::time::Duration::from_millis(250) {
+            pause_now = should_pause();
+            last_pause_check = std::time::Instant::now();
+        }
+        if pause_now {
             paused = true;
             std::thread::sleep(std::time::Duration::from_millis(200));
             continue;
@@ -148,8 +154,14 @@ pub fn run_memory(seconds: f32, mut should_pause: impl FnMut() -> bool) -> (f32,
     let budget = std::time::Duration::from_secs_f32(seconds.max(0.2));
     let mut copied = 0u64;
     let mut paused = false;
+    let mut last_pause_check = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut pause_now = false;
     while start.elapsed() < budget / 2 {
-        if should_pause() {
+        if last_pause_check.elapsed() >= std::time::Duration::from_millis(250) {
+            pause_now = should_pause();
+            last_pause_check = std::time::Instant::now();
+        }
+        if pause_now {
             paused = true;
             std::thread::sleep(std::time::Duration::from_millis(200));
             continue;
@@ -172,7 +184,11 @@ pub fn run_memory(seconds: f32, mut should_pause: impl FnMut() -> bool) -> (f32,
     let mut walks = 0u64;
     let latency_start = std::time::Instant::now();
     while latency_start.elapsed() < budget / 2 {
-        if should_pause() {
+        if last_pause_check.elapsed() >= std::time::Duration::from_millis(250) {
+            pause_now = should_pause();
+            last_pause_check = std::time::Instant::now();
+        }
+        if pause_now {
             paused = true;
             std::thread::sleep(std::time::Duration::from_millis(200));
             continue;

@@ -24,7 +24,21 @@ const EXTRA_GAMES: &[&str] = &[
 ];
 
 pub fn game_running() -> bool {
-    fullscreen_app() || known_game_process()
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    if let Ok(guard) = CACHE.lock() {
+        if let Some((when, value)) = *guard {
+            if when.elapsed() < Duration::from_millis(800) {
+                return value;
+            }
+        }
+    }
+    let value = fullscreen_app() || known_game_process();
+    if let Ok(mut guard) = CACHE.lock() {
+        *guard = Some((Instant::now(), value));
+    }
+    value
 }
 
 pub fn fullscreen_app() -> bool {

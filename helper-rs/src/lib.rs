@@ -14,10 +14,12 @@ pub mod memory;
 pub mod models;
 pub mod names;
 pub mod policy;
+pub mod profiles;
 pub mod rules;
 pub mod score;
 pub mod search_plan;
 pub mod security;
+pub mod session;
 pub mod settings;
 pub mod update;
 
@@ -26,7 +28,7 @@ pub mod ui;
 #[cfg(windows)]
 pub mod win;
 
-pub const VERSION: &str = "3.0.1";
+pub const VERSION: &str = "3.1.0";
 pub const PRODUCTION_ORIGIN: &str = brand::SITE_ORIGIN;
 pub const LEGACY_ORIGIN: &str = "https://rodtune.erod.dev";
 pub const DEFAULT_PORT: u16 = 47821;

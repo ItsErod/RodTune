@@ -16,6 +16,8 @@ pub struct AppSettings {
     pub last_after_fps: Option<f32>,
     pub last_before_score: Option<i32>,
     pub last_after_score: Option<i32>,
+    #[serde(default)]
+    pub leaderboard_opt_in: bool,
 }
 
 impl Default for AppSettings {
@@ -34,6 +36,7 @@ impl Default for AppSettings {
             last_after_fps: None,
             last_before_score: None,
             last_after_score: None,
+            leaderboard_opt_in: false,
         }
     }
 }

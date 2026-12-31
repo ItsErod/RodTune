@@ -117,6 +117,10 @@ fn run_cli_windows(args: &[String]) -> i32 {
 #[cfg(windows)]
 fn run_app(args: &[String]) -> i32 {
     rodtune_helper::win::migrate::migrate_from_v2();
+    if args.iter().any(|a| a == "--report") {
+        rodtune_helper::ui::run_report();
+        return 0;
+    }
     if args.iter().any(|a| a == "--ui") {
         rodtune_helper::ui::run(false);
         return 0;

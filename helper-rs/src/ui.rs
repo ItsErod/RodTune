@@ -1576,10 +1576,7 @@ fn tray_flyout(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
         ui.label(RichText::new("FPS score").family(semibold()).color(MUTED).size(24.0));
         ui.with_layout(Layout::right_to_left(Align::BOTTOM), |ui| {
             ui.add_space(24.0);
-            ui.vertical(|ui| {
-                ui.add_space(22.0);
-                ui.label(RichText::new("/100").family(semibold()).color(MUTED).size(22.0));
-            });
+            ui.label(RichText::new("/100").family(semibold()).color(MUTED).size(22.0));
             ui.add_space(6.0);
             ui.label(RichText::new(format!("{score}")).family(extrabold()).color(TEXT).size(56.0));
         });

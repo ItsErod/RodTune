@@ -3,7 +3,9 @@
 fn main() {
     #[cfg(windows)]
     {
-        if let Err(err) = install() {
+        let uninstall = std::env::args().any(|arg| arg == "--uninstall");
+        let result = if uninstall { uninstall_trace() } else { install() };
+        if let Err(err) = result {
             attach_console();
             eprintln!("{err}");
             std::process::exit(1);
@@ -25,7 +27,22 @@ fn install() -> Result<(), String> {
         download_payload(&dest)?;
     }
     create_shortcut(&dest)?;
+    let _ = std::process::Command::new(&dest).arg("--setup-trace").status();
     let _ = std::process::Command::new(&dest).spawn();
+    Ok(())
+}
+
+#[cfg(windows)]
+fn uninstall_trace() -> Result<(), String> {
+    let dest = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".into()))
+        .join("FPSTune")
+        .join("FPSTune.exe");
+    if dest.exists() {
+        let status = std::process::Command::new(&dest).arg("--undo-trace").status().map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("Could not undo the frame trace setup.".into());
+        }
+    }
     Ok(())
 }
 

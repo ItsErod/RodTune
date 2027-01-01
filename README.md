@@ -1,6 +1,6 @@
 # FPSTune
 
-FPSTune helps a gaming PC run smoother. Version 3.1 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
+FPSTune helps a gaming PC run smoother. Version 3.1.1 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
 
 The product name lives in `product.json`. Change that file, then rebuild, when the public name changes.
 
@@ -19,6 +19,7 @@ The product name lives in `product.json`. Change that file, then rebuild, when t
 - Share to Discord posts a before and after card after a one-time webhook setup.
 - BIOS items such as XMP, EXPO, Resizable BAR, and Secure Boot are detected only. The app never writes BIOS settings. A QR code opens the matching phone guide, then Restart to BIOS uses `shutdown /r /fw`.
 - While a game is open, the tray runs a tiny logger for frame times, ping, and hitch causes. It logs only. Fixes wait until the game closes.
+- Frame times can be recorded without running the tray as admin. The first time, Windows may ask for one approval. FPSTune then adds this account to Performance Log Users and installs a small on-demand task named FPSTuneFrameTrace. The group change takes effect after you sign out and sign back in. You do not need to sign out to get frame times now, because the task starts the trace. Uninstall removes the task and undoes the group change FPSTune made.
 - Play tools cover stutter detective, the after-game report, reversible profiles for Fortnite, Valorant, CS2, and Overwatch 2, input lag, ping and DNS, driver watch, cleanup, and an opt-in weekly leaderboard.
 
 ## Benchmark
@@ -90,7 +91,7 @@ Deploy the existing Cloudflare Worker with `web/dist`. Keep `fpstune.erod.dev` a
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v3.1.0
+.\scripts\build-helper.ps1 -Upload -Tag v3.1.1
 ```
 
 Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.

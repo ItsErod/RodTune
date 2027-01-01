@@ -25,6 +25,7 @@ pub mod scan;
 pub mod share;
 pub mod startup;
 pub mod store;
+pub mod trace_setup;
 pub mod tray;
 pub mod tray_host;
 pub mod update;

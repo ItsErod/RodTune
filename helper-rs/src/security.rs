@@ -1,5 +1,3 @@
-use crate::PRODUCTION_ORIGIN;
-
 const ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 pub fn origin_allowed(origin: Option<&str>) -> bool {

@@ -71,57 +71,157 @@ pub struct CardData {
 
 pub fn render_card(data: &CardData) -> Result<Vec<u8>, String> {
     let mut img = image::RgbaImage::from_pixel(1200, 630, image::Rgba([7, 11, 22, 255]));
-    fill_round(&mut img, 36, 36, 1128, 558, 28, [14, 20, 36, 255]);
-    let regular = load_font(false)?;
-    let bold = load_font(true).or_else(|_| load_font(false))?;
-    draw_text(&mut img, &bold, 72.0, 78.0, 28.0, [236, 242, 255, 255], "FPSTune");
-    draw_text(&mut img, &regular, 780.0, 82.0, 24.0, [236, 242, 255, 255], &data.pc_name);
-    let hardware = format!("{}  |  {}", data.gpu, data.cpu);
-    draw_text(&mut img, &regular, 72.0, 128.0, 20.0, [156, 170, 196, 255], &hardware);
-    draw_text(&mut img, &regular, 72.0, 210.0, 18.0, [156, 170, 196, 255], "Before");
-    draw_text(&mut img, &bold, 72.0, 250.0, 64.0, [236, 242, 255, 255], &format!("{} FPS", data.before_fps));
-    draw_text(
-        &mut img,
-        &regular,
-        72.0,
-        330.0,
-        18.0,
-        [156, 170, 196, 255],
-        &format!("1% low {}   score {}", data.before_low, data.before_score),
-    );
-    draw_text(&mut img, &regular, 470.0, 268.0, 28.0, [156, 170, 196, 255], "to");
-    draw_text(&mut img, &regular, 560.0, 210.0, 18.0, [156, 170, 196, 255], "After");
-    draw_text(&mut img, &bold, 560.0, 250.0, 64.0, [236, 242, 255, 255], &format!("{} FPS", data.after_fps));
-    draw_text(
-        &mut img,
-        &regular,
-        560.0,
-        330.0,
-        18.0,
-        [156, 170, 196, 255],
-        &format!("1% low {}   score {}", data.after_low, data.after_score),
-    );
-    fill_round(&mut img, 980, 230, 140, 48, 16, [16, 32, 52, 255]);
-    draw_text(&mut img, &bold, 1004.0, 242.0, 24.0, [62, 203, 255, 255], &format!("{:+}%", data.gain));
-    draw_text(
-        &mut img,
-        &regular,
-        72.0,
-        430.0,
-        22.0,
-        [236, 242, 255, 255],
-        &format!("Benchmark score   {}   to   {}", data.before_score, data.after_score),
-    );
-    draw_text(&mut img, &regular, 72.0, 500.0, 16.0, [156, 170, 196, 255], "Same 60 second test before and after. Temperatures in C.");
+    fill_round(&mut img, 24, 24, 1152, 582, 28, [10, 16, 30, 255]);
+    let regular = include_bytes!("../../assets/fonts/Inter-Regular.ttf").to_vec();
+    let semibold = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf").to_vec();
+    let bold = include_bytes!("../../assets/fonts/Inter-Bold.ttf").to_vec();
+    paint_gauge_mark(&mut img, 108, 108, 40);
+    draw_text(&mut img, &bold, 164.0, 68.0, 48.0, [244, 247, 255, 255], "FPSTune");
+    let pc_w = text_width(&bold, 36.0, &data.pc_name);
+    draw_text(&mut img, &bold, 1124.0 - pc_w, 62.0, 36.0, [244, 247, 255, 255], &data.pc_name);
+    let hardware = format!("{}  ·  {}", short_hw(&data.gpu), short_hw(&data.cpu));
+    let hw_w = text_width(&semibold, 20.0, &hardware);
+    draw_text(&mut img, &semibold, 1124.0 - hw_w, 108.0, 20.0, [156, 172, 198, 255], &hardware);
+    let extrabold = include_bytes!("../../assets/fonts/Inter-ExtraBold.ttf").to_vec();
+    let before_txt = format!("{}", data.before_fps);
+    let after_txt = format!("{}", data.after_fps);
+    let fps_size = 156.0;
+    let fps_top = 188.0;
+    let before_x = 72.0;
+    let before_w = text_width(&extrabold, fps_size, &before_txt);
+    let fps_w = text_width(&semibold, 40.0, "FPS");
+    let before_label_w = text_width(&semibold, 36.0, "Before");
+    draw_text(&mut img, &semibold, before_x + (before_w - before_label_w) * 0.5, 148.0, 36.0, [168, 184, 208, 255], "Before");
+    draw_text(&mut img, &extrabold, before_x, fps_top, fps_size, [244, 247, 255, 255], &before_txt);
+    draw_text(&mut img, &semibold, before_x + before_w + 12.0, fps_top + fps_size - 54.0, 40.0, [168, 184, 208, 255], "FPS");
+    let arrow_x = before_x + before_w + fps_w + 34.0;
+    draw_text(&mut img, &bold, arrow_x, fps_top + 52.0, 52.0, [168, 184, 208, 255], "→");
+    let after_x = arrow_x + 74.0;
+    let after_w = text_width(&extrabold, fps_size, &after_txt);
+    let after_label_w = text_width(&semibold, 36.0, "After");
+    draw_text(&mut img, &semibold, after_x + (after_w - after_label_w) * 0.5, 148.0, 36.0, [168, 184, 208, 255], "After");
+    draw_text(&mut img, &extrabold, after_x, fps_top, fps_size, [244, 247, 255, 255], &after_txt);
+    draw_text(&mut img, &semibold, after_x + after_w + 12.0, fps_top + fps_size - 54.0, 40.0, [168, 184, 208, 255], "FPS");
+    glow_round(&mut img, 930, 214, 214, 84, 42);
+    fill_round(&mut img, 930, 214, 214, 84, 42, [12, 78, 118, 255]);
+    stroke_round(&mut img, 930, 214, 214, 84, 42, [62, 214, 255, 255], 3);
+    let gain = format!("{:+}%", data.gain);
+    let gain_w = text_width(&bold, 42.0, &gain);
+    draw_text(&mut img, &bold, 1037.0 - gain_w * 0.5, 232.0, 42.0, [92, 226, 255, 255], &gain);
+    for x in 72..1128 {
+        img.put_pixel(x, 392, image::Rgba([36, 48, 72, 255]));
+        img.put_pixel(x, 393, image::Rgba([28, 38, 58, 255]));
+    }
+    draw_text(&mut img, &semibold, 78.0, 478.0, 34.0, [244, 247, 255, 255], "Performance score");
+    stroke_track(&mut img, 560, 512, 78, [28, 38, 58, 255], 10);
+    stroke_score_arc(&mut img, 560, 512, 78, [186, 196, 214, 255], 9, data.before_score);
+    let before_score = format!("{}", data.before_score);
+    let bs_w = text_width(&extrabold, 48.0, &before_score);
+    draw_text(&mut img, &extrabold, 560.0 - bs_w * 0.5, 484.0, 48.0, [244, 247, 255, 255], &before_score);
+    draw_text(&mut img, &bold, 678.0, 492.0, 34.0, [168, 184, 208, 255], "→");
+    stroke_track(&mut img, 820, 512, 78, [22, 36, 58, 255], 10);
+    stroke_score_arc(&mut img, 820, 512, 78, [48, 206, 255, 255], 10, data.after_score);
+    let after_score = format!("{}", data.after_score);
+    let as_w = text_width(&extrabold, 48.0, &after_score);
+    draw_text(&mut img, &extrabold, 820.0 - as_w * 0.5, 484.0, 48.0, [244, 247, 255, 255], &after_score);
+    let _ = regular;
     let mut bytes = Vec::new();
     let mut cursor = std::io::Cursor::new(&mut bytes);
     img.write_to(&mut cursor, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok(bytes)
 }
 
-fn load_font(bold: bool) -> Result<Vec<u8>, String> {
-    let path = if bold { r"C:\Windows\Fonts\segoeuib.ttf" } else { r"C:\Windows\Fonts\segoeui.ttf" };
-    std::fs::read(path).map_err(|e| e.to_string())
+fn paint_gauge_mark(img: &mut image::RgbaImage, cx: i32, cy: i32, radius: i32) {
+    stroke_arc_range(img, cx, cy, radius, [62, 203, 255, 255], 5, 140.0, 400.0);
+    for t in 0..18 {
+        let x = cx + (t as f32 * 0.72) as i32;
+        let y = cy - (t as f32 * 0.62) as i32;
+        fill_circle(img, x, y, 2, [132, 230, 255, 255]);
+    }
+    fill_circle(img, cx, cy, 5, [62, 203, 255, 255]);
+}
+
+fn stroke_arc_range(img: &mut image::RgbaImage, cx: i32, cy: i32, radius: i32, color: [u8; 4], width: i32, start_deg: f32, end_deg: f32) {
+    let outer = radius + width;
+    for y in (cy - outer)..=(cy + outer) {
+        for x in (cx - outer)..=(cx + outer) {
+            if x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
+                continue;
+            }
+            let dx = x - cx;
+            let dy = y - cy;
+            let d2 = dx * dx + dy * dy;
+            let inner = (radius - width).max(0);
+            if d2 > radius * radius || d2 < inner * inner {
+                continue;
+            }
+            let mut angle = (dy as f32).atan2(dx as f32).to_degrees();
+            if angle < 0.0 {
+                angle += 360.0;
+            }
+            if angle >= start_deg && angle <= end_deg.min(360.0) || (end_deg > 360.0 && angle <= end_deg - 360.0) {
+                img.put_pixel(x as u32, y as u32, image::Rgba(color));
+            }
+        }
+    }
+}
+
+fn text_width(font_bytes: &[u8], size: f32, text: &str) -> f32 {
+    let Ok(font) = ab_glyph::FontRef::try_from_slice(font_bytes) else { return text.len() as f32 * size * 0.55 };
+    use ab_glyph::{Font, ScaleFont};
+    let scaled = font.as_scaled(ab_glyph::PxScale::from(size));
+    text.chars().map(|ch| scaled.h_advance(scaled.glyph_id(ch))).sum()
+}
+
+fn fill_circle(img: &mut image::RgbaImage, cx: i32, cy: i32, radius: i32, color: [u8; 4]) {
+    for y in (cy - radius)..=(cy + radius) {
+        for x in (cx - radius)..=(cx + radius) {
+            if x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
+                continue;
+            }
+            let dx = x - cx;
+            let dy = y - cy;
+            if dx * dx + dy * dy <= radius * radius {
+                img.put_pixel(x as u32, y as u32, image::Rgba(color));
+            }
+        }
+    }
+}
+
+fn short_hw(name: &str) -> String {
+    name.replace("NVIDIA GeForce ", "").replace("AMD ", "").replace("Intel(R) ", "")
+}
+
+fn stroke_track(img: &mut image::RgbaImage, cx: i32, cy: i32, radius: i32, color: [u8; 4], width: i32) {
+    stroke_score_arc(img, cx, cy, radius, color, width, 100);
+}
+
+fn stroke_score_arc(img: &mut image::RgbaImage, cx: i32, cy: i32, radius: i32, color: [u8; 4], width: i32, score: i32) {
+    let outer = radius + width;
+    let sweep = (score.clamp(0, 100) as f32 / 100.0) * 360.0;
+    for y in (cy - outer)..=(cy + outer) {
+        for x in (cx - outer)..=(cx + outer) {
+            if x < 0 || y < 0 || x >= img.width() as i32 || y >= img.height() as i32 {
+                continue;
+            }
+            let dx = x - cx;
+            let dy = y - cy;
+            let d2 = dx * dx + dy * dy;
+            let inner = (radius - width).max(0);
+            if d2 > radius * radius || d2 < inner * inner {
+                continue;
+            }
+            let angle = (dy as f32).atan2(dx as f32).to_degrees();
+            let mut rel = angle + 90.0;
+            if rel < 0.0 {
+                rel += 360.0;
+            }
+            if rel > sweep {
+                continue;
+            }
+            img.put_pixel(x as u32, y as u32, image::Rgba(color));
+        }
+    }
 }
 
 fn draw_text(img: &mut image::RgbaImage, font_bytes: &[u8], x: f32, y: f32, size: f32, color: [u8; 4], text: &str) {
@@ -152,6 +252,64 @@ fn draw_text(img: &mut image::RgbaImage, font_bytes: &[u8], x: f32, y: f32, size
             });
         }
         caret += scaled.h_advance(glyph_id);
+    }
+}
+
+fn glow_round(img: &mut image::RgbaImage, x: u32, y: u32, w: u32, h: u32, radius: u32) {
+    for step in (1..=8).rev() {
+        let grow = step * 3;
+        let alpha = 22u8.saturating_sub(step as u8 * 2).max(4);
+        let gx = x.saturating_sub(grow);
+        let gy = y.saturating_sub(grow);
+        let gw = w + grow * 2;
+        let gh = h + grow * 2;
+        let r = (radius + grow).min(gw / 2).min(gh / 2);
+        for yy in gy..(gy + gh).min(img.height()) {
+            for xx in gx..(gx + gw).min(img.width()) {
+                let dx = if xx < gx + r { gx + r - xx } else if xx >= gx + gw - r { xx + 1 - (gx + gw - r) } else { 0 };
+                let dy = if yy < gy + r { gy + r - yy } else if yy >= gy + gh - r { yy + 1 - (gy + gh - r) } else { 0 };
+                if dx > 0 && dy > 0 && dx * dx + dy * dy > r * r {
+                    continue;
+                }
+                let dst = img.get_pixel(xx, yy).0;
+                let blend = |s: u8, d: u8| -> u8 { ((s as u16 * alpha as u16 + d as u16 * (255 - alpha) as u16) / 255) as u8 };
+                img.put_pixel(xx, yy, image::Rgba([blend(36, dst[0]), blend(150, dst[1]), blend(230, dst[2]), 255]));
+            }
+        }
+    }
+}
+
+fn stroke_round(img: &mut image::RgbaImage, x: u32, y: u32, w: u32, h: u32, radius: u32, color: [u8; 4], width: u32) {
+    let r = radius.min(w / 2).min(h / 2);
+    let inner_w = w.saturating_sub(width * 2);
+    let inner_h = h.saturating_sub(width * 2);
+    let inner_r = r.saturating_sub(width);
+    for yy in y..(y + h).min(img.height()) {
+        for xx in x..(x + w).min(img.width()) {
+            let dx = if xx < x + r { x + r - xx } else if xx >= x + w - r { xx + 1 - (x + w - r) } else { 0 };
+            let dy = if yy < y + r { y + r - yy } else if yy >= y + h - r { yy + 1 - (y + h - r) } else { 0 };
+            let outside = dx > 0 && dy > 0 && dx * dx + dy * dy > r * r;
+            if outside {
+                continue;
+            }
+            let ix = xx.saturating_sub(x + width);
+            let iy = yy.saturating_sub(y + width);
+            let inside = xx >= x + width && yy >= y + width && xx < x + width + inner_w && yy < y + width + inner_h && {
+                let idx = if ix < inner_r { inner_r - ix } else if ix >= inner_w.saturating_sub(inner_r) { ix + 1 - inner_w.saturating_sub(inner_r) } else { 0 };
+                let idy = if iy < inner_r { inner_r - iy } else if iy >= inner_h.saturating_sub(inner_r) { iy + 1 - inner_h.saturating_sub(inner_r) } else { 0 };
+                !(idx > 0 && idy > 0 && idx * idx + idy * idy > inner_r * inner_r)
+            };
+            if !inside {
+                if color[3] >= 250 {
+                    img.put_pixel(xx, yy, image::Rgba(color));
+                } else {
+                    let dst = img.get_pixel(xx, yy).0;
+                    let a = color[3] as u16;
+                    let blend = |s: u8, d: u8| -> u8 { ((s as u16 * a + d as u16 * (255 - a)) / 255) as u8 };
+                    img.put_pixel(xx, yy, image::Rgba([blend(color[0], dst[0]), blend(color[1], dst[1]), blend(color[2], dst[2]), 255]));
+                }
+            }
+        }
     }
 }
 

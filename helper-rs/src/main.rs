@@ -117,13 +117,56 @@ fn run_cli_windows(args: &[String]) -> i32 {
 #[cfg(windows)]
 fn run_app(args: &[String]) -> i32 {
     rodtune_helper::win::migrate::migrate_from_v2();
+    if args.iter().any(|a| a == "--setup-trace") {
+        if rodtune_helper::win::elevation::is_administrator() {
+            let _ = rodtune_helper::win::trace_setup::apply_setup();
+        } else {
+            let _ = rodtune_helper::win::elevation::run_elevated("--setup-trace");
+        }
+        return 0;
+    }
+    if args.iter().any(|a| a == "--undo-trace") {
+        if rodtune_helper::win::elevation::is_administrator() {
+            let _ = rodtune_helper::win::trace_setup::undo_setup();
+        } else {
+            let _ = rodtune_helper::win::elevation::run_elevated("--undo-trace");
+        }
+        return 0;
+    }
+    if args.iter().any(|a| a == "--trace-helper") {
+        rodtune_helper::win::etw_frames::run_helper();
+        return 0;
+    }
     if args.iter().any(|a| a == "--report") {
         rodtune_helper::ui::run_report();
         return 0;
     }
-    if args.iter().any(|a| a == "--ui") {
-        rodtune_helper::ui::run(false);
+    if args.iter().any(|a| a == "--flyout") {
+        rodtune_helper::ui::run_flyout();
         return 0;
+    }
+    if args.iter().any(|a| a == "--ui") {
+        let preview = args.windows(2).find(|pair| pair[0] == "--preview").map(|pair| pair[1].clone());
+        rodtune_helper::ui::run_preview(preview.as_deref());
+        return 0;
+    }
+    if let Some(path) = args.windows(2).find(|pair| pair[0] == "--write-card").map(|pair| pair[1].clone()) {
+        let png = rodtune_helper::win::share::render_card(&rodtune_helper::win::share::CardData {
+            pc_name: "Ethan's PC".into(),
+            gpu: "RTX 5080".into(),
+            cpu: "Ryzen 7 5800X3D".into(),
+            before_fps: 112,
+            after_fps: 138,
+            before_low: 84,
+            after_low: 102,
+            before_score: 62,
+            after_score: 88,
+            gain: 23,
+        });
+        return match png.and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        };
     }
     let tray_only = args.iter().any(|a| a == "--tray" || a == "--no-browser");
     rodtune_helper::win::tray_host::run(!tray_only);

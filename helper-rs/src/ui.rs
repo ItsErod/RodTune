@@ -463,6 +463,8 @@ fn preview_session() -> SessionReport {
             cause: "shader compile".into(),
             explanation: "The first hitch landed early, which usually means the game was compiling shaders.".into(),
             fix: Some("Play the same map once more so the shader cache can settle.".into()),
+            blame: "server".into(),
+            reason: "Frame time spiked while the PC and local network looked fine, which usually means the game server was late.".into(),
         }],
         samples: Vec::new(),
     }
@@ -1343,7 +1345,9 @@ fn play(ui: &mut egui::Ui, live: &mut Live) {
                         ui.label(RichText::new(crate::session::plain_summary(&session)).family(semibold()).color(TEXT).size(18.0));
                         for hitch in session.hitches.iter().take(2) {
                             ui.add_space(6.0);
-                            ui.label(RichText::new(format!("{}: {}", hitch.cause, hitch.explanation)).family(semibold()).color(MUTED).size(16.0));
+                            let blame = if hitch.blame.is_empty() { hitch.cause.clone() } else { hitch.blame.clone() };
+                            let reason = if hitch.reason.is_empty() { hitch.explanation.clone() } else { hitch.reason.clone() };
+                            ui.label(RichText::new(format!("{blame}: {reason}")).family(semibold()).color(MUTED).size(16.0));
                         }
                     } else {
                         ui.label(RichText::new("No hitch log yet.").family(semibold()).color(MUTED).size(18.0));
@@ -1523,8 +1527,10 @@ fn report(ui: &mut egui::Ui, live: &mut Live) {
                         }
                     });
                     for hitch in session.hitches.iter().take(8) {
-                        section_card(ui, &format!("{:.0} ms, {}", hitch.frame_ms, hitch.cause), |ui| {
-                            ui.label(RichText::new(&hitch.explanation).family(semibold()).color(TEXT).size(18.0));
+                        let blame = if hitch.blame.is_empty() { hitch.cause.as_str() } else { hitch.blame.as_str() };
+                        let reason = if hitch.reason.is_empty() { hitch.explanation.as_str() } else { hitch.reason.as_str() };
+                        section_card(ui, &format!("{:.0} ms, {blame}", hitch.frame_ms), |ui| {
+                            ui.label(RichText::new(reason).family(semibold()).color(TEXT).size(18.0));
                             if let Some(fix) = &hitch.fix {
                                 ui.add_space(6.0);
                                 ui.label(RichText::new(fix).family(semibold()).color(CYAN).size(16.0));

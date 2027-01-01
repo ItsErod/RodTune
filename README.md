@@ -1,6 +1,6 @@
 # FPSTune
 
-FPSTune helps a gaming PC run smoother. Version 3.1.2 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
+FPSTune helps a gaming PC run smoother. Version 3.2.0 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
 
 The product name lives in `product.json`. Change that file, then rebuild, when the public name changes.
 
@@ -23,6 +23,100 @@ The product name lives in `product.json`. Change that file, then rebuild, when t
 - GPU temperatures come from NVAPI or AMD ADL first, then nvidia-smi and LibreHardwareMonitor-style sensor fallbacks. CPU temperatures use the same sensor fallbacks, then Windows thermal zones. Readings stay in C.
 - Ping tries ICMP first. If ICMP is blocked, FPSTune times a TCP connection and then an HTTPS request so a real PC still shows a ping.
 - Play tools cover stutter detective, the after-game report, reversible profiles for Fortnite, Valorant, CS2, and Overwatch 2, input lag, ping and DNS, driver watch, cleanup, and an opt-in weekly leaderboard. The leaderboard stays marked offline until the Cloudflare deploy is live.
+- The tray hosts a localhost API for GrokKick on `127.0.0.1:8749`. Hitch blame is `pc`, `network`, `server`, or `unknown`. Profile apply and undo wait until the game closes.
+
+## GrokKick local API
+
+The tray listens only on `http://127.0.0.1:8749`. It creates a token at `%APPDATA%\FPSTune\api.token` if that file is missing. GrokKick reads that file and sends the token on every request as `Authorization: Bearer <token>` or `X-FPSTune-Token: <token>`. A missing or wrong token returns HTTP 401.
+
+All responses are JSON.
+
+### GET /v1/live
+
+```json
+{
+  "gameExe": "cs2.exe",
+  "gameName": "CS2",
+  "fps": 236.0,
+  "frametimeMs": 4.2,
+  "onePercentLow": 148.0,
+  "pingMs": 18.0,
+  "cpuPercent": 42.0,
+  "gpuPercent": 88.0,
+  "gpuTempC": 68.0
+}
+```
+
+Any field can be `null` when that sample is not available. Temperatures are Celsius.
+
+### GET /v1/events?since=<ts>
+
+`since` is a Unix timestamp in milliseconds. Omit it to read from 0. Only events with `ts` greater than `since` are returned.
+
+```json
+{
+  "events": [
+    {
+      "ts": 1730000000000,
+      "gameExe": "cs2.exe",
+      "gameName": "CS2",
+      "cause": "pc",
+      "reason": "GPU hit 99% and VRAM was full.",
+      "frameMs": 48.0,
+      "pingMs": 22.0
+    }
+  ]
+}
+```
+
+`cause` is one of `pc`, `network`, `server`, or `unknown`.
+
+- `pc`: a frame-time spike with local CPU, GPU, RAM, disk, thermal, or driver pressure.
+- `network`: a ping, jitter, or packet loss spike.
+- `server`: a frame-time spike while the local PC and network looked fine.
+- `unknown`: a hitch with no clear local, network, or server signal.
+
+### GET /v1/game
+
+```json
+{
+  "detected": true,
+  "gameExe": "cs2.exe",
+  "gameName": "CS2",
+  "profileId": "cs2",
+  "profileExists": true,
+  "profileTitle": "CS2"
+}
+```
+
+Profiles exist for Fortnite, Valorant, CS2, and Overwatch 2.
+
+### POST /v1/profile/apply
+
+Body: `{ "game": "cs2" }`. `game` is optional. If omitted, FPSTune uses the current game, then the last saved session, then the last applied profile.
+
+The call uses the existing profile backup, so undo can restore the original file. If a game is open, the API returns HTTP 409 and changes nothing.
+
+```json
+{
+  "ok": true,
+  "game": "cs2",
+  "changed": ["Applied the cs2 profile. Undo restores the original file."],
+  "message": "Applied the cs2 profile. Undo restores the original file."
+}
+```
+
+### POST /v1/profile/undo
+
+Reverts the last applied profile from its backup. If a game is open, the API returns HTTP 409 and changes nothing.
+
+```json
+{
+  "ok": true,
+  "game": "cs2",
+  "message": "Restored the original cs2 config."
+}
+```
 
 ## Benchmark
 
@@ -105,7 +199,7 @@ npx wrangler pages deploy web/dist --project-name rodtune
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v3.1.2
+.\scripts\build-helper.ps1 -Upload -Tag v3.2.0
 ```
 
 Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.

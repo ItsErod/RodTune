@@ -54,6 +54,7 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
     let mut last_ping = Instant::now() - Duration::from_secs(3);
     let mut last_temp = Instant::now() - Duration::from_secs(6);
     let mut gpu_c = None;
+    let mut cpu_c = None;
     let mut tap = FrameTap::start(pid);
     let frame_source = if tap.is_some() { "etw present" } else { "system samples" };
     let mut io_prev = process_io(pid);
@@ -75,6 +76,7 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
         if last_temp.elapsed() >= Duration::from_secs(5) {
             last_temp = Instant::now();
             gpu_c = gpu_temp_c();
+            cpu_c = cpu_temp_c();
         }
         let io_now = process_io(pid);
         let disk_busy = match (io_prev, io_now) {
@@ -83,21 +85,28 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
         };
         io_prev = io_now;
         let worst = frames.iter().rev().take(240).copied().fold(0.0f32, f32::max);
+        let vram = crate::win::usage::vram_mb();
         samples.push(Sample {
             t_ms: start.elapsed().as_millis() as u64,
             frame_ms: if worst > 0.0 { Some(worst) } else { None },
             ping_ms,
             packet_loss,
-            cpu_percent: 0.0,
+            cpu_percent: crate::win::usage::cpu_percent().unwrap_or(0.0),
             other_cpu_percent: 0.0,
             disk_busy,
             avail_ram_mb: avail_ram_mb(),
             gpu_c,
-            cpu_c: None,
+            cpu_c,
             dpc_hint: counters.as_mut().map(|c| c.dpc_high()).unwrap_or(false),
+            gpu_percent: crate::win::usage::gpu_percent().unwrap_or(0.0),
+            vram_used_mb: vram.map(|item| item.0).unwrap_or(0.0),
+            vram_total_mb: vram.map(|item| item.1).unwrap_or(0.0),
         });
         if samples.len() > 14_400 {
             samples.remove(0);
+        }
+        if let Some(sample) = samples.last() {
+            crate::win::live::publish_sample(game, &frames, sample);
         }
         std::thread::sleep(Duration::from_millis(1000));
     }
@@ -108,6 +117,7 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
     let ended = utc_now();
     let mut report = session::summarize_with_frames(game, &started, &ended, frame_source, samples, &frames);
     fill_end_temps(&mut report);
+    crate::win::live::record_report(game, &report);
     report
 }
 

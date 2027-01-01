@@ -17,6 +17,12 @@ pub struct Sample {
     pub gpu_c: Option<f32>,
     pub cpu_c: Option<f32>,
     pub dpc_hint: bool,
+    #[serde(default)]
+    pub gpu_percent: f32,
+    #[serde(default)]
+    pub vram_used_mb: f32,
+    #[serde(default)]
+    pub vram_total_mb: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +33,10 @@ pub struct Hitch {
     pub cause: String,
     pub explanation: String,
     pub fix: Option<String>,
+    #[serde(default)]
+    pub blame: String,
+    #[serde(default)]
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -111,13 +121,76 @@ pub fn classify_hitch(sample: &Sample, session_age_s: u64) -> Hitch {
             None,
         )
     };
+    let (blame, reason) = blame_hitch(sample, None);
     Hitch {
         t_ms: sample.t_ms,
         frame_ms,
         cause: cause.into(),
         explanation: explanation.into(),
         fix: fix.map(|s| s.into()),
+        blame,
+        reason,
     }
+}
+
+pub fn blame_hitch(sample: &Sample, prev_ping_ms: Option<f32>) -> (String, String) {
+    let jitter = match (prev_ping_ms, sample.ping_ms) {
+        (Some(prev), Some(now)) => (now - prev).abs() >= 40.0,
+        _ => false,
+    };
+    let ping_spike = sample.ping_ms.unwrap_or(0.0) >= 120.0 || sample.packet_loss || jitter;
+    if let Some(reason) = pc_pressure_reason(sample) {
+        return ("pc".into(), reason);
+    }
+    if ping_spike {
+        let reason = if sample.packet_loss {
+            "Packet loss showed up on the local network path.".into()
+        } else if jitter {
+            format!("Ping jumped by {:.0} ms, which is local network jitter.", (sample.ping_ms.unwrap_or(0.0) - prev_ping_ms.unwrap_or(0.0)).abs())
+        } else {
+            format!("Ping hit {:.0} ms.", sample.ping_ms.unwrap_or(0.0))
+        };
+        return ("network".into(), reason);
+    }
+    if sample.frame_ms.unwrap_or(0.0) >= 33.0 && sample.ping_ms.is_some() {
+        return (
+            "server".into(),
+            "Frame time spiked while the PC and local network looked fine, which usually means the game server was late.".into(),
+        );
+    }
+    ("unknown".into(), "A hitch landed, but the nearby samples did not name the PC, the network, or the game server.".into())
+}
+
+fn pc_pressure_reason(sample: &Sample) -> Option<String> {
+    let vram_full = sample.vram_total_mb > 0.0 && sample.vram_used_mb / sample.vram_total_mb >= 0.95;
+    if sample.gpu_percent >= 97.0 && vram_full {
+        return Some(format!("GPU hit {:.0}% and VRAM was full.", sample.gpu_percent));
+    }
+    if sample.gpu_c.unwrap_or(0.0) >= 83.0 {
+        return Some(format!("GPU hit {:.0} C, hot enough that clocks likely dropped.", sample.gpu_c.unwrap_or(0.0)));
+    }
+    if sample.cpu_c.unwrap_or(0.0) >= 90.0 {
+        return Some(format!("CPU hit {:.0} C, hot enough that clocks likely dropped.", sample.cpu_c.unwrap_or(0.0)));
+    }
+    if sample.avail_ram_mb > 0.0 && sample.avail_ram_mb < 1024.0 {
+        return Some("Free RAM dropped under 1 GB.".into());
+    }
+    if sample.disk_busy {
+        return Some("The disk was busy while the frame stalled.".into());
+    }
+    if sample.cpu_percent >= 92.0 {
+        return Some(format!("CPU hit {:.0}%.", sample.cpu_percent));
+    }
+    if sample.other_cpu_percent >= 25.0 {
+        return Some("Another process took a large slice of CPU.".into());
+    }
+    if sample.gpu_percent >= 97.0 {
+        return Some(format!("GPU hit {:.0}%.", sample.gpu_percent));
+    }
+    if sample.dpc_hint {
+        return Some("Driver or disk latency ran long on this PC.".into());
+    }
+    None
 }
 
 pub fn summarize(game: &str, started_utc: &str, ended_utc: &str, frame_source: &str, samples: Vec<Sample>) -> SessionReport {
@@ -139,19 +212,27 @@ pub fn summarize_with_frames(
     };
     let median = median_frame_ms(&frames);
     let mut hitches = Vec::new();
+    let mut prev_ping: Option<f32> = None;
     for sample in &samples {
-        if let Some(frame) = sample.frame_ms {
-            if is_hitch(frame, median) {
-                hitches.push(classify_hitch(sample, sample.t_ms / 1000));
+        let frame_hitch = sample.frame_ms.map(|frame| is_hitch(frame, median)).unwrap_or(false);
+        let network_hitch = sample.ping_ms.unwrap_or(0.0) >= 120.0 || sample.packet_loss || match (prev_ping, sample.ping_ms) {
+            (Some(prev), Some(now)) => (now - prev).abs() >= 40.0,
+            _ => false,
+        };
+        if frame_hitch || (sample.frame_ms.is_none() && network_hitch) {
+            let mut hitch = classify_hitch(sample, sample.t_ms / 1000);
+            let (blame, reason) = blame_hitch(sample, prev_ping);
+            hitch.blame = blame;
+            hitch.reason = reason;
+            if !frame_hitch {
+                hitch.cause = if sample.packet_loss { "packet loss".into() } else { "ping spike".into() };
+                hitch.explanation = "Network delay jumped during the match. This is logged only. FPSTune does not change the game while it is open.".into();
+                hitch.fix = Some("Run Ping watch after the game and pick the fastest DNS if lookups are slow.".into());
             }
-        } else if sample.ping_ms.unwrap_or(0.0) >= 120.0 || sample.packet_loss {
-            let mut hitch_sample = sample.clone();
-            hitch_sample.frame_ms = sample.ping_ms;
-            let mut hitch = classify_hitch(&hitch_sample, sample.t_ms / 1000);
-            hitch.cause = if sample.packet_loss { "packet loss".into() } else { "ping spike".into() };
-            hitch.explanation = "Network delay jumped during the match. This is logged only. FPSTune does not change the game while it is open.".into();
-            hitch.fix = Some("Run Ping watch after the game and pick the fastest DNS if lookups are slow.".into());
             hitches.push(hitch);
+        }
+        if sample.ping_ms.is_some() {
+            prev_ping = sample.ping_ms;
         }
     }
     let avg_fps = if frames.is_empty() {
@@ -243,8 +324,64 @@ mod tests {
         assert!(report.avg_fps > 0.0);
         assert_eq!(report.stutter_count, 1);
         assert_eq!(report.hitches[0].cause, "disk I/O");
+        assert_eq!(report.hitches[0].blame, "pc");
         assert_eq!(report.gpu_c, Some(72.0));
         assert!(plain_summary(&report).contains(" C"));
         assert!(plain_summary(&report).contains("ping"));
+    }
+
+    #[test]
+    fn blame_marks_gpu_and_full_vram_as_pc() {
+        let sample = Sample {
+            frame_ms: Some(48.0),
+            gpu_percent: 99.0,
+            vram_used_mb: 7800.0,
+            vram_total_mb: 8000.0,
+            ping_ms: Some(20.0),
+            avail_ram_mb: 8000.0,
+            ..Sample::default()
+        };
+        let (blame, reason) = blame_hitch(&sample, Some(18.0));
+        assert_eq!(blame, "pc");
+        assert!(reason.contains("VRAM was full"));
+    }
+
+    #[test]
+    fn blame_marks_ping_spike_as_network_when_pc_is_fine() {
+        let sample = Sample {
+            frame_ms: Some(40.0),
+            ping_ms: Some(160.0),
+            avail_ram_mb: 8000.0,
+            gpu_percent: 70.0,
+            cpu_percent: 40.0,
+            ..Sample::default()
+        };
+        let (blame, reason) = blame_hitch(&sample, Some(22.0));
+        assert_eq!(blame, "network");
+        assert!(reason.to_ascii_lowercase().contains("ping"));
+    }
+
+    #[test]
+    fn blame_marks_clean_local_hitch_as_server() {
+        let sample = Sample {
+            frame_ms: Some(50.0),
+            ping_ms: Some(24.0),
+            avail_ram_mb: 8000.0,
+            gpu_percent: 72.0,
+            cpu_percent: 45.0,
+            ..Sample::default()
+        };
+        let (blame, _) = blame_hitch(&sample, Some(22.0));
+        assert_eq!(blame, "server");
+    }
+
+    #[test]
+    fn blame_stays_unknown_without_ping_or_pressure() {
+        let sample = Sample {
+            frame_ms: Some(50.0),
+            avail_ram_mb: 8000.0,
+            ..Sample::default()
+        };
+        assert_eq!(blame_hitch(&sample, None).0, "unknown");
     }
 }

@@ -10,7 +10,9 @@ pub mod etw_frames;
 pub mod fixes;
 pub mod gamewatch;
 pub mod gpu_bench;
+pub mod grok_api;
 pub mod http;
+pub mod live;
 pub mod identity;
 pub mod inputlag;
 pub mod logger;
@@ -31,6 +33,7 @@ pub mod trace_setup;
 pub mod tray;
 pub mod tray_host;
 pub mod update;
+pub mod usage;
 
 use std::path::PathBuf;
 

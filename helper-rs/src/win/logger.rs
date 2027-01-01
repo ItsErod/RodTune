@@ -85,6 +85,7 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
         };
         io_prev = io_now;
         let worst = frames.iter().rev().take(240).copied().fold(0.0f32, f32::max);
+        let vram = crate::win::usage::vram_mb();
         samples.push(Sample {
             t_ms: start.elapsed().as_millis() as u64,
             frame_ms: if worst > 0.0 { Some(worst) } else { None },
@@ -98,8 +99,8 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
             cpu_c,
             dpc_hint: counters.as_mut().map(|c| c.dpc_high()).unwrap_or(false),
             gpu_percent: crate::win::usage::gpu_percent().unwrap_or(0.0),
-            vram_used_mb: 0.0,
-            vram_total_mb: 0.0,
+            vram_used_mb: vram.map(|item| item.0).unwrap_or(0.0),
+            vram_total_mb: vram.map(|item| item.1).unwrap_or(0.0),
         });
         if samples.len() > 14_400 {
             samples.remove(0);

@@ -42,6 +42,59 @@ pub fn gpu_percent() -> Option<f32> {
     pdh_gpu_percent()
 }
 
+pub fn vram_mb() -> Option<(f32, f32)> {
+    nvapi_vram_mb()
+}
+
+fn nvapi_vram_mb() -> Option<(f32, f32)> {
+    unsafe {
+        let lib = windows::Win32::System::LibraryLoader::LoadLibraryA(windows::core::PCSTR(b"nvapi64.dll\0".as_ptr())).ok()?;
+        let query = windows::Win32::System::LibraryLoader::GetProcAddress(lib, windows::core::PCSTR(b"nvapi_QueryInterface\0".as_ptr()))?;
+        let query: unsafe extern "C" fn(u32) -> *mut std::ffi::c_void = std::mem::transmute(query);
+        let initialize = query(0x0150E828);
+        let enum_gpus = query(0xE5AC921F);
+        let memory = query(0x07F9B368);
+        if initialize.is_null() || enum_gpus.is_null() || memory.is_null() {
+            return None;
+        }
+        let initialize: unsafe extern "C" fn() -> i32 = std::mem::transmute(initialize);
+        if initialize() != 0 {
+            return None;
+        }
+        let enum_gpus: unsafe extern "C" fn(*mut isize, *mut u32) -> i32 = std::mem::transmute(enum_gpus);
+        let memory: unsafe extern "C" fn(isize, *mut NvMemoryInfo) -> i32 = std::mem::transmute(memory);
+        let mut handles = [0isize; 64];
+        let mut count = 0u32;
+        if enum_gpus(handles.as_mut_ptr(), &mut count) != 0 || count == 0 {
+            return None;
+        }
+        let mut info = NvMemoryInfo {
+            version: (std::mem::size_of::<NvMemoryInfo>() as u32) | (2 << 16),
+            dedicated_kb: 0,
+            available_dedicated_kb: 0,
+            system_kb: 0,
+            shared_kb: 0,
+            current_available_kb: 0,
+        };
+        if memory(handles[0], &mut info) != 0 || info.dedicated_kb == 0 {
+            return None;
+        }
+        let total = info.dedicated_kb as f32 / 1024.0;
+        let available = info.current_available_kb.min(info.dedicated_kb) as f32 / 1024.0;
+        Some(((total - available).max(0.0), total))
+    }
+}
+
+#[repr(C)]
+struct NvMemoryInfo {
+    version: u32,
+    dedicated_kb: u32,
+    available_dedicated_kb: u32,
+    system_kb: u32,
+    shared_kb: u32,
+    current_available_kb: u32,
+}
+
 fn pdh_gpu_percent() -> Option<f32> {
     unsafe {
         let mut query = 0isize;

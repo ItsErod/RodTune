@@ -88,13 +88,16 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
             frame_ms: if worst > 0.0 { Some(worst) } else { None },
             ping_ms,
             packet_loss,
-            cpu_percent: 0.0,
+            cpu_percent: crate::win::usage::cpu_percent().unwrap_or(0.0),
             other_cpu_percent: 0.0,
             disk_busy,
             avail_ram_mb: avail_ram_mb(),
             gpu_c,
-            cpu_c: None,
+            cpu_c: crate::win::sensors::cpu_celsius(),
             dpc_hint: counters.as_mut().map(|c| c.dpc_high()).unwrap_or(false),
+            gpu_percent: crate::win::usage::gpu_percent().unwrap_or(0.0),
+            vram_used_mb: 0.0,
+            vram_total_mb: 0.0,
         });
         if samples.len() > 14_400 {
             samples.remove(0);

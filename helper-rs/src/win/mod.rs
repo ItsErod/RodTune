@@ -31,6 +31,7 @@ pub mod trace_setup;
 pub mod tray;
 pub mod tray_host;
 pub mod update;
+pub mod usage;
 
 use std::path::PathBuf;
 

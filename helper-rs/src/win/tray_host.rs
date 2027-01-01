@@ -29,6 +29,7 @@ pub fn run(start_ui: bool) {
     spawn_background();
     crate::win::trace_setup::ensure_from_tray();
     crate::win::logger::spawn();
+    crate::win::grok_api::start();
     if start_ui {
         launch_ui();
     }

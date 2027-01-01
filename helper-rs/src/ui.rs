@@ -1574,10 +1574,14 @@ fn tray_flyout(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.horizontal(|ui| {
         ui.add_space(24.0);
         ui.label(RichText::new("FPS score").family(semibold()).color(MUTED).size(24.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::BOTTOM), |ui| {
             ui.add_space(24.0);
-            ui.label(RichText::new("/100").family(semibold()).color(MUTED).size(22.0));
-            ui.label(RichText::new(format!("{score}")).family(extrabold()).color(TEXT).size(64.0));
+            ui.vertical(|ui| {
+                ui.add_space(22.0);
+                ui.label(RichText::new("/100").family(semibold()).color(MUTED).size(22.0));
+            });
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("{score}")).family(extrabold()).color(TEXT).size(56.0));
         });
     });
     ui.add_space(12.0);
@@ -1589,13 +1593,13 @@ fn tray_flyout(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.add_space(14.0);
     ui.horizontal(|ui| {
         ui.add_space(28.0);
-        ui.label(RichText::new("GPU").family(semibold()).color(CYAN).size(22.0));
+        ui.label(RichText::new("GPU").family(semibold()).color(TEXT).size(22.0));
         ui.add_space(8.0);
         ui.label(RichText::new(temp_degree(live.temps.0)).family(bold()).color(CYAN).size(22.0));
-        ui.add_space(32.0);
+        ui.add_space(28.0);
         ui.label(RichText::new("|").color(LINE).size(18.0));
-        ui.add_space(32.0);
-        ui.label(RichText::new("CPU").family(semibold()).color(CYAN).size(22.0));
+        ui.add_space(28.0);
+        ui.label(RichText::new("CPU").family(semibold()).color(TEXT).size(22.0));
         ui.add_space(8.0);
         ui.label(RichText::new(temp_degree(live.temps.1)).family(bold()).color(CYAN).size(22.0));
     });

@@ -1086,8 +1086,8 @@ h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; }
 }
 .guide-phone-stage .guide-next { margin-top: auto; }
 .guide-phone-stage .guide-monitor {
-  transform: perspective(2200px) rotateY(-2.5deg) rotateX(2deg);
-  transform-origin: 50% 80%;
+  transform: perspective(1400px) rotateY(-11deg) rotateX(5deg);
+  transform-origin: 50% 78%;
   border-color: #141014;
   border-width: 18px 16px 24px;
   border-radius: 22px 22px 10px 10px;
@@ -1151,6 +1151,13 @@ h1, h2, h3 { letter-spacing: -0.02em; line-height: 1.2; }
 .guide-phone-stage .guide-stand { width: 280px; height: 92px; margin-top: 28px; }
 .guide-tabs { display: flex; gap: 10px; color: #9cb0cc; font-size: 12px; margin-bottom: 14px; }
 .guide-tabs .on { color: #fff; border-bottom: 2px solid #ff4d6d; padding-bottom: 4px; }
+.guide-phone-stage .guide-tabs .on {
+  color: #fff;
+  background: #d61f3c;
+  border-bottom: 0;
+  border-radius: 6px;
+  padding: 4px 10px 5px;
+}
 .guide-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 8px; color: #d5deee; font-size: 14px; }
 .guide-row.hot { border: 1px solid #3ecbff; border-radius: 8px; background: rgba(62, 203, 255, 0.08); box-shadow: 0 0 18px rgba(62, 203, 255, 0.28); }
 .guide-row.dim { color: #8ea0bb; }

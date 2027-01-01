@@ -102,12 +102,12 @@ pub fn render_card(data: &CardData) -> Result<Vec<u8>, String> {
     draw_text(&mut img, &semibold, after_x + (after_w - after_label_w) * 0.5, 148.0, 36.0, [168, 184, 208, 255], "After");
     draw_text(&mut img, &extrabold, after_x, fps_top, fps_size, [244, 247, 255, 255], &after_txt);
     draw_text(&mut img, &semibold, after_x + after_w + 12.0, fps_top + fps_size - 54.0, 40.0, [168, 184, 208, 255], "FPS");
-    glow_round(&mut img, 930, 214, 214, 84, 42);
-    fill_round(&mut img, 930, 214, 214, 84, 42, [12, 78, 118, 255]);
-    stroke_round(&mut img, 930, 214, 214, 84, 42, [62, 214, 255, 255], 3);
+    glow_round(&mut img, 918, 206, 226, 92, 46);
+    fill_round(&mut img, 918, 206, 226, 92, 46, [16, 108, 156, 255]);
+    stroke_round(&mut img, 918, 206, 226, 92, 46, [92, 226, 255, 255], 3);
     let gain = format!("{:+}%", data.gain);
-    let gain_w = text_width(&bold, 42.0, &gain);
-    draw_text(&mut img, &bold, 1037.0 - gain_w * 0.5, 232.0, 42.0, [92, 226, 255, 255], &gain);
+    let gain_w = text_width(&bold, 44.0, &gain);
+    draw_text(&mut img, &bold, 1031.0 - gain_w * 0.5, 226.0, 44.0, [186, 242, 255, 255], &gain);
     for x in 72..1128 {
         img.put_pixel(x, 392, image::Rgba([36, 48, 72, 255]));
         img.put_pixel(x, 393, image::Rgba([28, 38, 58, 255]));

@@ -17,6 +17,13 @@ test("leaderboard rejects a missing key", async () => {
   assert.equal(response.status, 401);
 });
 
+test("leaderboard reports offline when storage is missing", async () => {
+  const response = await handleLeaderboardRequest(new Request("https://fpstune.erod.dev/api/leaderboard"), {});
+  assert.equal(response.status, 503);
+  const body = await response.json() as { error: string };
+  assert.equal(body.error, "Leaderboard offline");
+});
+
 test("leaderboard stores and lists an opt-in score", async () => {
   const { env } = memoryLeaderboard();
   const posted = await handleLeaderboardRequest(

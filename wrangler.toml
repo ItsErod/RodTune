@@ -2,6 +2,9 @@ name = "rodtune"
 compatibility_date = "2026-12-01"
 pages_build_output_dir = "web/dist"
 
+# Pages Functions live in functions/. The friends leaderboard is GET and POST /api/leaderboard.
+# It stays offline in the desktop app until this project is deployed and the D1 migration is applied.
+
 [[d1_databases]]
 binding = "DB"
 database_name = "rodtune-history"

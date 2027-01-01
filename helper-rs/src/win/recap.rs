@@ -62,23 +62,44 @@ pub fn submit(score: i32, avg_fps: f32) -> Result<String, String> {
     let response = ureq::post(&format!("{}/api/leaderboard", crate::PRODUCTION_ORIGIN))
         .set("Content-Type", "application/json")
         .set("X-RodTune-History-Key", &key)
-        .send_string(&body.to_string())
-        .map_err(|e| e.to_string())?;
+        .timeout(std::time::Duration::from_secs(8))
+        .send_string(&body.to_string());
+    let Ok(response) = response else {
+        return Err("Leaderboard offline".into());
+    };
+    if response.status() == 404 || response.status() >= 500 {
+        return Err("Leaderboard offline".into());
+    }
     if response.status() >= 300 {
         return Err(format!("Leaderboard upload failed ({})", response.status()));
     }
     Ok("Shared this week's score and FPS with the friends leaderboard.".into())
 }
 
-pub fn fetch() -> Vec<LeaderRow> {
-    let Ok(response) = ureq::get(&format!("{}/api/leaderboard", crate::PRODUCTION_ORIGIN))
+pub fn fetch() -> Result<Vec<LeaderRow>, String> {
+    let response = ureq::get(&format!("{}/api/leaderboard", crate::PRODUCTION_ORIGIN))
         .timeout(std::time::Duration::from_secs(8))
-        .call()
-    else {
-        return Vec::new();
+        .call();
+    let Ok(response) = response else {
+        return Err("Leaderboard offline".into());
     };
-    let Ok(text) = response.into_string() else { return Vec::new() };
-    serde_json::from_str::<LeaderboardPayload>(&text).map(|p| p.rows).unwrap_or_default()
+    if response.status() != 200 {
+        return Err("Leaderboard offline".into());
+    }
+    let Ok(text) = response.into_string() else {
+        return Err("Leaderboard offline".into());
+    };
+    serde_json::from_str::<LeaderboardPayload>(&text)
+        .map(|payload| payload.rows)
+        .map_err(|_| "Leaderboard offline".into())
+}
+
+pub fn plain_board(result: Result<Vec<LeaderRow>, String>) -> String {
+    match result {
+        Err(_) => "Leaderboard offline".into(),
+        Ok(rows) if rows.is_empty() => "No scores shared yet.".into(),
+        Ok(rows) => rows.iter().take(5).map(|row| format!("{} {:.0} FPS", row.display_name, row.avg_fps)).collect::<Vec<_>>().join(", "),
+    }
 }
 
 #[derive(Deserialize)]

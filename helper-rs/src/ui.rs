@@ -1396,9 +1396,13 @@ fn play(ui: &mut egui::Ui, live: &mut Live) {
                 });
                 section_card(ui, "Ping watch", |ui| {
                     if live.preview {
-                        ui.label(RichText::new("Last match ping spikes: 0, packet loss samples: 0").family(semibold()).color(TEXT).size(18.0));
-                    } else if let Some(session) = crate::win::pingwatch::last_session_network() {
-                        ui.label(RichText::new(format!("Last match ping spikes: {}, packet loss samples: {}", session.ping_spikes, session.packet_loss_count)).family(semibold()).color(TEXT).size(18.0));
+                        ui.label(RichText::new("Ping 18 ms (ICMP)").family(semibold()).color(TEXT).size(18.0));
+                        ui.label(RichText::new("Last match ping spikes: 0, packet loss samples: 0").family(semibold()).color(MUTED).size(16.0));
+                    } else {
+                        ui.label(RichText::new(crate::win::ping::cached_plain()).family(semibold()).color(TEXT).size(18.0));
+                        if let Some(session) = crate::win::pingwatch::last_session_network() {
+                            ui.label(RichText::new(format!("Last match ping spikes: {}, packet loss samples: {}", session.ping_spikes, session.packet_loss_count)).family(semibold()).color(MUTED).size(16.0));
+                        }
                     }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -1474,12 +1478,7 @@ fn play(ui: &mut egui::Ui, live: &mut Live) {
                         }
                         ui.add_space(10.0);
                         if play_button(ui, "Load leaderboard", 188.0).clicked() {
-                            let rows = crate::win::recap::fetch();
-                            live.play_note = if rows.is_empty() {
-                                "Leaderboard is empty or offline.".into()
-                            } else {
-                                rows.iter().take(5).map(|r| format!("{} {:.0} FPS", r.display_name, r.avg_fps)).collect::<Vec<_>>().join(", ")
-                            };
+                            live.play_note = crate::win::recap::plain_board(crate::win::recap::fetch());
                         }
                     });
                 });
@@ -1575,10 +1574,11 @@ fn tray_flyout(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.horizontal(|ui| {
         ui.add_space(24.0);
         ui.label(RichText::new("FPS score").family(semibold()).color(MUTED).size(24.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(Layout::right_to_left(Align::BOTTOM), |ui| {
             ui.add_space(24.0);
             ui.label(RichText::new("/100").family(semibold()).color(MUTED).size(22.0));
-            ui.label(RichText::new(format!("{score}")).family(extrabold()).color(TEXT).size(64.0));
+            ui.add_space(6.0);
+            ui.label(RichText::new(format!("{score}")).family(extrabold()).color(TEXT).size(56.0));
         });
     });
     ui.add_space(12.0);
@@ -1590,13 +1590,13 @@ fn tray_flyout(ui: &mut egui::Ui, ctx: &egui::Context, live: &mut Live) {
     ui.add_space(14.0);
     ui.horizontal(|ui| {
         ui.add_space(28.0);
-        ui.label(RichText::new("GPU").family(semibold()).color(CYAN).size(22.0));
+        ui.label(RichText::new("GPU").family(semibold()).color(TEXT).size(22.0));
         ui.add_space(8.0);
         ui.label(RichText::new(temp_degree(live.temps.0)).family(bold()).color(CYAN).size(22.0));
-        ui.add_space(32.0);
+        ui.add_space(28.0);
         ui.label(RichText::new("|").color(LINE).size(18.0));
-        ui.add_space(32.0);
-        ui.label(RichText::new("CPU").family(semibold()).color(CYAN).size(22.0));
+        ui.add_space(28.0);
+        ui.label(RichText::new("CPU").family(semibold()).color(TEXT).size(22.0));
         ui.add_space(8.0);
         ui.label(RichText::new(temp_degree(live.temps.1)).family(bold()).color(CYAN).size(22.0));
     });
@@ -2580,16 +2580,26 @@ fn install_fonts(ctx: &egui::Context) {
 }
 
 fn refresh_temps(live: &mut Live) {
-    let report = live.report.clone().unwrap_or_else(engine::scan_pc);
-    live.temps = (
-        report.thermals.gpu_celsius,
-        report.thermals.cpu_celsius,
-        report.hardware.gpu_name.clone(),
-        report.hardware.cpu_name.clone(),
-        report.hardware.total_ram_gb,
-    );
     if live.report.is_none() {
-        live.report = Some(report);
+        live.report = Some(engine::scan_pc());
+    }
+    let reading = crate::win::sensors::read();
+    if let Some(report) = live.report.as_mut() {
+        if reading.gpu_c.is_some() {
+            report.thermals.gpu_celsius = reading.gpu_c;
+            report.thermals.gpu_source = reading.gpu_source;
+        }
+        if reading.cpu_c.is_some() {
+            report.thermals.cpu_celsius = reading.cpu_c;
+            report.thermals.cpu_source = reading.cpu_source;
+        }
+        live.temps = (
+            report.thermals.gpu_celsius,
+            report.thermals.cpu_celsius,
+            report.hardware.gpu_name.clone(),
+            report.hardware.cpu_name.clone(),
+            report.hardware.total_ram_gb,
+        );
     }
 }
 

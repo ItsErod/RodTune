@@ -626,23 +626,11 @@ fn scan_pcie(report: &mut ScanReport) {
 }
 
 fn scan_thermals(report: &mut ScanReport) {
-    let gpu = run("nvidia-smi", "--query-gpu=temperature.gpu --format=csv,noheader,nounits", 6000);
-    if let Ok(temp) = gpu.lines().next().unwrap_or("").trim().parse::<f64>() {
-        if (10.0..=110.0).contains(&temp) {
-            report.thermals.gpu_celsius = Some(temp);
-            report.thermals.gpu_source = "nvidia-smi".into();
-        }
-    }
-    for zone in parse_json_list(&powershell("Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | ConvertTo-Json -Compress", 8000)) {
-        let raw = jint(&zone, "CurrentTemperature");
-        if raw <= 0 { continue; }
-        let celsius = raw as f64 / 10.0 - 273.15;
-        if (10.0..=115.0).contains(&celsius) {
-            report.thermals.cpu_celsius = Some((celsius * 10.0).round() / 10.0);
-            report.thermals.cpu_source = "ACPI thermal zone".into();
-            break;
-        }
-    }
+    let reading = crate::win::sensors::read();
+    report.thermals.gpu_celsius = reading.gpu_c;
+    report.thermals.cpu_celsius = reading.cpu_c;
+    report.thermals.gpu_source = reading.gpu_source;
+    report.thermals.cpu_source = reading.cpu_source;
 }
 
 fn scan_network(report: &mut ScanReport) {

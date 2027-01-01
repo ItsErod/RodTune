@@ -65,7 +65,10 @@ fn record_session(pid: u32, game: &str) -> SessionReport {
         }
         let (ping_ms, packet_loss) = if last_ping.elapsed() >= Duration::from_secs(2) {
             last_ping = Instant::now();
-            ping_once("1.1.1.1")
+            {
+                let sample = crate::win::ping::sample();
+                (sample.ms, sample.packet_loss)
+            }
         } else {
             (None, false)
         };
@@ -179,42 +182,11 @@ fn process_io(pid: u32) -> Option<u64> {
 }
 
 fn gpu_temp_c() -> Option<f32> {
-    let output = crate::win::process::run("nvidia-smi", "--query-gpu=temperature.gpu --format=csv,noheader,nounits", 2500);
-    let temp = output.lines().next()?.trim().parse::<f32>().ok()?;
-    if (10.0..=110.0).contains(&temp) { Some(temp) } else { None }
+    crate::win::sensors::gpu_celsius()
 }
 
 fn cpu_temp_c() -> Option<f32> {
-    let output = crate::win::process::powershell(
-        "Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature | Select-Object -First 1 -ExpandProperty CurrentTemperature",
-        4000,
-    );
-    let raw = output.lines().next()?.trim().parse::<f64>().ok()?;
-    let celsius = raw / 10.0 - 273.15;
-    if (10.0..=115.0).contains(&celsius) { Some(celsius as f32) } else { None }
-}
-
-fn ping_once(host: &str) -> (Option<f32>, bool) {
-    let output = crate::win::process::run("ping", &format!("-n 1 -w 700 {host}"), 1500);
-    for token in output.split_whitespace() {
-        if let Some(num) = token.strip_prefix("time=").or_else(|| token.strip_prefix("time<")) {
-            let digits: String = num.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Ok(ms) = digits.parse::<f32>() {
-                return (Some(ms), false);
-            }
-        }
-    }
-    if let Some(ms) = tcp_ms(host, 443) {
-        return (Some(ms), false);
-    }
-    (None, true)
-}
-
-fn tcp_ms(host: &str, port: u16) -> Option<f32> {
-    let start = Instant::now();
-    let addr = format!("{host}:{port}");
-    std::net::TcpStream::connect_timeout(&addr.parse().ok()?, Duration::from_millis(800)).ok()?;
-    Some(start.elapsed().as_secs_f32() * 1000.0)
+    crate::win::sensors::cpu_celsius()
 }
 
 fn utc_now() -> String {

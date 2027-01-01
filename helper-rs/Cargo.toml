@@ -1,6 +1,6 @@
 [package]
 name = "rodtune-helper"
-version = "3.1.1"
+version = "3.1.2"
 edition = "2021"
 description = "FPSTune Windows desktop app for gaming PCs"
 authors = ["Erod"]
@@ -52,6 +52,8 @@ windows = { version = "0.58", features = [
   "Win32_System_Diagnostics_Etw",
   "Win32_System_Performance",
   "Win32_System_Time",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
 ] }
 eframe = { version = "0.31", default-features = false, features = ["wgpu", "glow", "default_fonts"] }
 egui = "0.31"

@@ -1,6 +1,6 @@
 # FPSTune
 
-FPSTune helps a gaming PC run smoother. Version 3.1.1 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
+FPSTune helps a gaming PC run smoother. Version 3.1.2 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
 
 The product name lives in `product.json`. Change that file, then rebuild, when the public name changes.
 
@@ -20,7 +20,9 @@ The product name lives in `product.json`. Change that file, then rebuild, when t
 - BIOS items such as XMP, EXPO, Resizable BAR, and Secure Boot are detected only. The app never writes BIOS settings. A QR code opens the matching phone guide, then Restart to BIOS uses `shutdown /r /fw`.
 - While a game is open, the tray runs a tiny logger for frame times, ping, and hitch causes. It logs only. Fixes wait until the game closes.
 - Frame times can be recorded without running the tray as admin. The first time, Windows may ask for one approval. FPSTune then adds this account to Performance Log Users and installs a small on-demand task named FPSTuneFrameTrace. The group change takes effect after you sign out and sign back in. You do not need to sign out to get frame times now, because the task starts the trace. Uninstall removes the task and undoes the group change FPSTune made.
-- Play tools cover stutter detective, the after-game report, reversible profiles for Fortnite, Valorant, CS2, and Overwatch 2, input lag, ping and DNS, driver watch, cleanup, and an opt-in weekly leaderboard.
+- GPU temperatures come from NVAPI or AMD ADL first, then nvidia-smi and LibreHardwareMonitor-style sensor fallbacks. CPU temperatures use the same sensor fallbacks, then Windows thermal zones. Readings stay in C.
+- Ping tries ICMP first. If ICMP is blocked, FPSTune times a TCP connection and then an HTTPS request so a real PC still shows a ping.
+- Play tools cover stutter detective, the after-game report, reversible profiles for Fortnite, Valorant, CS2, and Overwatch 2, input lag, ping and DNS, driver watch, cleanup, and an opt-in weekly leaderboard. The leaderboard stays marked offline until the Cloudflare deploy is live.
 
 ## Benchmark
 
@@ -86,12 +88,24 @@ npm install
 npm run build
 ```
 
-Deploy the existing Cloudflare Worker with `web/dist`. Keep `fpstune.erod.dev` and `rodtune.erod.dev` attached.
+Deploy the existing Cloudflare Pages project with `web/dist`. Keep `fpstune.erod.dev` and `rodtune.erod.dev` attached.
+
+## Friends leaderboard
+
+The friends leaderboard is the Pages Function at `/api/leaderboard`. Scores stay on the `rodtune-history` D1 database. The desktop app shows `Leaderboard offline` until this deploy is live.
+
+```powershell
+npm run build --prefix web
+npx wrangler d1 migrations apply rodtune-history --remote
+npx wrangler pages deploy web/dist --project-name rodtune
+```
+
+`wrangler.toml` already binds D1 as `DB` and points migrations at `migrations/`, including `0003_leaderboard.sql`. Do not deploy until Cloudflare is connected again.
 
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v3.1.1
+.\scripts\build-helper.ps1 -Upload -Tag v3.1.2
 ```
 
 Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.

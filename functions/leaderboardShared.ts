@@ -6,7 +6,7 @@ export type LeaderboardEnv = HistoryEnv;
 
 export async function handleLeaderboardRequest(request: Request, env: LeaderboardEnv): Promise<Response> {
   if (!env.DB) {
-    return json({ error: "Leaderboard storage is not configured." }, 503);
+    return json({ error: "Leaderboard offline", rows: [] }, 503);
   }
   if (request.method === "GET") {
     const rows = await env.DB.prepare(

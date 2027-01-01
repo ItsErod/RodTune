@@ -86,7 +86,19 @@ npm install
 npm run build
 ```
 
-Deploy the existing Cloudflare Worker with `web/dist`. Keep `fpstune.erod.dev` and `rodtune.erod.dev` attached.
+Deploy the existing Cloudflare Pages project with `web/dist`. Keep `fpstune.erod.dev` and `rodtune.erod.dev` attached.
+
+## Friends leaderboard
+
+The friends leaderboard is the Pages Function at `/api/leaderboard`. Scores stay on the `rodtune-history` D1 database. The desktop app shows `Leaderboard offline` until this deploy is live.
+
+```powershell
+npm run build --prefix web
+npx wrangler d1 migrations apply rodtune-history --remote
+npx wrangler pages deploy web/dist --project-name rodtune
+```
+
+`wrangler.toml` already binds D1 as `DB` and points migrations at `migrations/`, including `0003_leaderboard.sql`. Do not deploy until Cloudflare is connected again.
 
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 

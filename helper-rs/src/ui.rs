@@ -1478,12 +1478,7 @@ fn play(ui: &mut egui::Ui, live: &mut Live) {
                         }
                         ui.add_space(10.0);
                         if play_button(ui, "Load leaderboard", 188.0).clicked() {
-                            let rows = crate::win::recap::fetch();
-                            live.play_note = if rows.is_empty() {
-                                "Leaderboard is empty or offline.".into()
-                            } else {
-                                rows.iter().take(5).map(|r| format!("{} {:.0} FPS", r.display_name, r.avg_fps)).collect::<Vec<_>>().join(", ")
-                            };
+                            live.play_note = crate::win::recap::plain_board(crate::win::recap::fetch());
                         }
                     });
                 });

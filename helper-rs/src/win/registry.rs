@@ -2,7 +2,7 @@
 
 use windows::core::PCWSTR;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE,
     REG_SZ, REG_VALUE_TYPE,
 };
@@ -68,6 +68,54 @@ pub fn get_string(hive_name: &str, path: &str, name: &str) -> Option<String> {
         } else {
             None
         }
+    }
+}
+
+pub fn value_names(hive_name: &str, path: &str) -> Vec<String> {
+    unsafe {
+        let mut key = HKEY::default();
+        let path_w = wide(path);
+        if RegOpenKeyExW(hive(hive_name), PCWSTR(path_w.as_ptr()), 0, KEY_READ, &mut key).is_err() {
+            return Vec::new();
+        }
+        let mut names = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let mut buf = [0u16; 256];
+            let mut len = buf.len() as u32;
+            let status = RegEnumValueW(key, index, windows::core::PWSTR(buf.as_mut_ptr()), &mut len, None, None, None, None);
+            if status.is_err() {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buf[..len as usize]));
+            index += 1;
+        }
+        let _ = RegCloseKey(key);
+        names
+    }
+}
+
+pub fn subkey_names(hive_name: &str, path: &str) -> Vec<String> {
+    unsafe {
+        let mut key = HKEY::default();
+        let path_w = wide(path);
+        if RegOpenKeyExW(hive(hive_name), PCWSTR(path_w.as_ptr()), 0, KEY_READ, &mut key).is_err() {
+            return Vec::new();
+        }
+        let mut names = Vec::new();
+        let mut index = 0u32;
+        loop {
+            let mut buf = [0u16; 256];
+            let mut len = buf.len() as u32;
+            let status = RegEnumKeyExW(key, index, windows::core::PWSTR(buf.as_mut_ptr()), &mut len, None, windows::core::PWSTR::null(), None, None);
+            if status.is_err() {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buf[..len as usize]));
+            index += 1;
+        }
+        let _ = RegCloseKey(key);
+        names
     }
 }
 

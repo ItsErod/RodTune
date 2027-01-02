@@ -23,26 +23,22 @@ pub fn list() -> Vec<StartupApp> {
 }
 
 fn add_run(apps: &mut Vec<StartupApp>, hive: &str, path: &str, approved: &str, kind: &str, admin: bool) {
-    let output = crate::win::process::powershell(
-        &format!("(Get-Item '{hive}:\\{path}' -ErrorAction SilentlyContinue).Property"),
-        6000,
-    );
-    for name in output.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        let command = registry::get_string(hive, path, name).unwrap_or_default();
-        let approved_bytes = registry::get_binary(hive, approved, name);
+    for name in registry::value_names(hive, path) {
+        let command = registry::get_string(hive, path, &name).unwrap_or_default();
+        let approved_bytes = registry::get_binary(hive, approved, &name);
         let enabled = !is_disabled(approved_bytes.as_deref());
         let mut app = StartupApp {
             id: format!("{hive}:{kind}:{name}"),
-            display_name: name.into(),
+            display_name: name.clone(),
             command: command.clone(),
             location: format!("{hive} {kind}"),
             source: format!("{hive} {kind}"),
             hive: hive.into(),
             registry_path: path.into(),
-            value_name: name.into(),
+            value_name: name.clone(),
             kind: kind.into(),
             approved_path: approved.into(),
-            approved_name: name.into(),
+            approved_name: name,
             enabled,
             requires_admin: admin,
             ..StartupApp::default()
@@ -162,12 +158,13 @@ fn add_logon_tasks(apps: &mut Vec<StartupApp>) {
 
 fn add_store_tasks(apps: &mut Vec<StartupApp>) {
     let root = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData";
-    let listing = crate::win::process::powershell(
-        &format!("Get-ChildItem 'HKCU:\\{root}' -ErrorAction SilentlyContinue | ForEach-Object {{ $pkg = $_.PSChildName; Get-ChildItem $_.PSPath -ErrorAction SilentlyContinue | ForEach-Object {{ \"$pkg|$($_.PSChildName)\" }} }}"),
-        12000,
-    );
-    for line in listing.lines().map(str::trim).filter(|s| !s.is_empty()) {
-        let Some((package, task)) = line.split_once('|') else { continue };
+    let mut pairs = Vec::new();
+    for package in registry::subkey_names("HKCU", root) {
+        for task in registry::subkey_names("HKCU", &format!(r"{root}\{package}")) {
+            pairs.push((package.clone(), task));
+        }
+    }
+    for (package, task) in pairs {
         if package.is_empty() || task.is_empty() {
             continue;
         }
@@ -175,13 +172,13 @@ fn add_store_tasks(apps: &mut Vec<StartupApp>) {
         let Some(state) = registry::get_dword("HKCU", &path, "State") else { continue };
         let mut app = StartupApp {
             id: format!("store:{package}:{task}"),
-            display_name: package.into(),
-            command: task.into(),
+            display_name: package.clone(),
+            command: task.clone(),
             location: "Store startup task".into(),
             source: "Store app startup task".into(),
             hive: "HKCU".into(),
-            registry_path: package.into(),
-            value_name: task.into(),
+            registry_path: package,
+            value_name: task,
             kind: "Store".into(),
             enabled: matches!(state, 2 | 4 | 5),
             requires_admin: false,

@@ -256,10 +256,15 @@ struct MonitorTemps {
 
 fn hardware_monitor_temps() -> MonitorTemps {
     for (namespace, label) in [("root/LibreHardwareMonitor", "LibreHardwareMonitor"), ("root/OpenHardwareMonitor", "OpenHardwareMonitor")] {
-        let script = format!(
-            "Get-CimInstance -Namespace {namespace} -ClassName Sensor -ErrorAction SilentlyContinue | Where-Object {{ $_.SensorType -eq 'Temperature' }} | ForEach-Object {{ $_.Name + '|' + $_.Value }}"
-        );
-        let output = crate::win::process::powershell(&script, 3500);
+        let rows = crate::win::wmi::query_namespace(namespace, "SELECT Name, Value, SensorType FROM Sensor WHERE SensorType = 'Temperature'");
+        if rows.is_empty() {
+            continue;
+        }
+        let output = rows.iter().filter_map(|row| {
+            let name = row.get("Name").and_then(|v| v.as_str())?;
+            let value = row.get("Value").and_then(|v| v.as_f64()).or_else(|| row.get("Value").and_then(|v| v.as_str()).and_then(|s| s.parse().ok()))?;
+            Some(format!("{name}|{value}"))
+        }).collect::<Vec<_>>().join("\n");
         if output.trim().is_empty() {
             continue;
         }
@@ -303,8 +308,6 @@ fn pdh_cpu_c() -> Option<f64> {
             return None;
         }
         let _ = PdhCollectQueryData(query);
-        std::thread::sleep(std::time::Duration::from_millis(120));
-        let _ = PdhCollectQueryData(query);
         let mut value = PDH_FMT_COUNTERVALUE::default();
         let ok = PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, None, &mut value) == 0;
         let _ = PdhCloseQuery(query);
@@ -316,23 +319,22 @@ fn pdh_cpu_c() -> Option<f64> {
 }
 
 fn acpi_cpu_c() -> Option<f64> {
-    let output = crate::win::process::powershell(
-        "Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue | Select-Object -ExpandProperty CurrentTemperature",
-        4000,
-    );
-    output.lines().find_map(|line| {
-        let raw = line.trim().parse::<f64>().ok()?;
-        let celsius = raw / 10.0 - 273.15;
-        plausible_cpu(celsius).then_some((celsius * 10.0).round() / 10.0)
-    })
+    crate::win::wmi::query_namespace("root/wmi", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature")
+        .into_iter()
+        .find_map(|row| {
+            let raw = row.get("CurrentTemperature").and_then(|v| v.as_f64()).or_else(|| row.get("CurrentTemperature").and_then(|v| v.as_u64()).map(|v| v as f64))?;
+            let celsius = raw / 10.0 - 273.15;
+            plausible_cpu(celsius).then_some((celsius * 10.0).round() / 10.0)
+        })
 }
 
 fn perf_cpu_c() -> Option<f64> {
-    let output = crate::win::process::powershell(
-        "Get-CimInstance -ClassName Win32_PerfFormattedData_Counters_ThermalZoneInformation -ErrorAction SilentlyContinue | Select-Object -ExpandProperty HighPrecisionTemperature",
-        4000,
-    );
-    output.lines().find_map(|line| kelvin_tenths_to_c(line.trim().parse::<f64>().ok()?))
+    crate::win::wmi::query("SELECT HighPrecisionTemperature FROM Win32_PerfFormattedData_Counters_ThermalZoneInformation")
+        .into_iter()
+        .find_map(|row| {
+            let raw = row.get("HighPrecisionTemperature").and_then(|v| v.as_f64()).or_else(|| row.get("HighPrecisionTemperature").and_then(|v| v.as_u64()).map(|v| v as f64))?;
+            kelvin_tenths_to_c(raw)
+        })
 }
 
 fn kelvin_tenths_to_c(raw: f64) -> Option<f64> {

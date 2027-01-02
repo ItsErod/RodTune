@@ -43,28 +43,57 @@ pub fn scan() -> ScanReport {
     report.network.link_speed = "Unknown".into();
     report.network.dns_label = "Unknown".into();
 
+    let mut mark = std::time::Instant::now();
+    let mut lap = |name: &str| {
+        if std::env::var_os("FPSTUNE_PERF").is_some() {
+            eprintln!("scan {name} {}", mark.elapsed().as_millis());
+        }
+        mark = std::time::Instant::now();
+    };
     scan_cpu_board(&mut report);
+    lap("cpu");
     scan_power(&mut report);
+    lap("power");
     scan_ram(&mut report);
+    lap("ram");
     scan_gpu(&mut report);
+    lap("gpu");
     scan_monitors(&mut report);
+    lap("monitors");
     scan_drives(&mut report);
+    lap("drives");
     scan_caches(&mut report);
+    lap("caches");
     scan_windows(&mut report);
+    lap("windows");
     report.startup_apps = startup::list();
+    lap("startup");
     scan_game_libraries(&mut report);
+    lap("libraries");
     scan_drive_media(&mut report);
+    lap("media");
     scan_games(&mut report);
+    lap("games");
     scan_pcie(&mut report);
+    lap("pcie");
     scan_thermals(&mut report);
+    lap("thermals");
     scan_network(&mut report);
+    lap("network");
     scan_overlays(&mut report);
+    lap("overlays");
     scan_uptime(&mut report);
+    lap("uptime");
     scan_vrr(&mut report);
+    lap("vrr");
     scan_display_stability(&mut report);
+    lap("display");
     scan_tune(&mut report);
+    lap("tune");
     scan_gpu_settings(&mut report);
+    lap("gpu_settings");
     scan_secure_boot(&mut report);
+    lap("secure");
     report.bios_vendor = bios::detect_vendor(&report.hardware.motherboard, &report.hardware.motherboard);
     let search = search_snapshot();
     let audit_input = crate::win::audit::collect(&report);
@@ -79,8 +108,7 @@ pub fn scan() -> ScanReport {
 }
 
 fn cim(query: &str) -> Vec<Value> {
-    let script = format!("Get-CimInstance -Query \"{query}\" | ConvertTo-Json -Compress -Depth 3");
-    parse_json_list(&powershell(&script, 12000))
+    crate::win::wmi::query(query)
 }
 
 fn parse_json_list(text: &str) -> Vec<Value> {
@@ -300,53 +328,72 @@ fn detect_rebar(report: &mut ScanReport) {
 }
 
 fn scan_monitors(report: &mut ScanReport) {
-    let output = powershell(
-        "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { $_.DeviceName + '|' + $_.Primary + '|' + $_.Bounds.Width + '|' + $_.Bounds.Height }",
-        8000,
-    );
-    for line in output.lines() {
-        let parts: Vec<&str> = line.trim().split('|').collect();
-        if parts.len() < 4 {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE,
+        ENUM_CURRENT_SETTINGS,
+    };
+    let mut index = 0u32;
+    loop {
+        let mut device = DISPLAY_DEVICEW {
+            cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        let ok = unsafe { EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0) };
+        if !ok.as_bool() {
+            break;
+        }
+        index += 1;
+        if device.StateFlags & DISPLAY_DEVICE_ACTIVE == 0 {
             continue;
         }
-        let device = parts[0].to_string();
-        let current = current_hz(&device);
-        let max = max_hz(&device, current);
+        let name = String::from_utf16_lossy(&device.DeviceName).trim_end_matches('\0').to_string();
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        let current = unsafe {
+            if EnumDisplaySettingsW(PCWSTR(device.DeviceName.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode).as_bool() {
+                mode.dmDisplayFrequency as i32
+            } else {
+                0
+            }
+        };
+        let mut max = current;
+        let mut mode_index = 0u32;
+        loop {
+            let mut candidate = DEVMODEW {
+                dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+                ..Default::default()
+            };
+            let found = unsafe {
+                EnumDisplaySettingsW(
+                    PCWSTR(device.DeviceName.as_ptr()),
+                    windows::Win32::Graphics::Gdi::ENUM_DISPLAY_SETTINGS_MODE(mode_index),
+                    &mut candidate,
+                )
+            };
+            if !found.as_bool() {
+                break;
+            }
+            max = max.max(candidate.dmDisplayFrequency as i32);
+            mode_index += 1;
+        }
+        let width = mode.dmPelsWidth as i32;
+        let height = mode.dmPelsHeight as i32;
+        let primary = device.StateFlags & 4 != 0;
         report.hardware.monitors.push(MonitorInfo {
-            name: device.clone(),
-            device_name: device,
-            is_primary: parts[1].eq_ignore_ascii_case("True"),
-            width: parts[2].parse().unwrap_or(0),
-            height: parts[3].parse().unwrap_or(0),
+            name: name.clone(),
+            device_name: name,
+            is_primary: primary,
+            width,
+            height,
             current_hz: current,
             max_hz: max,
             connected_to_integrated_gpu: report.hardware.has_integrated_gpu && report.hardware.has_discrete_gpu && report.hardware.monitors.is_empty(),
             ..MonitorInfo::default()
         });
     }
-}
-
-fn current_hz(device: &str) -> i32 {
-    let script = format!(
-        "$m = Get-CimInstance -Namespace root\\wmi -ClassName WmiMonitorListedSupportedSourceModes -ErrorAction SilentlyContinue; 0"
-    );
-    let _ = script;
-    let out = run("powershell.exe", &format!("-NoProfile -Command \"(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer').dummy\""), 2000);
-    let _ = out;
-    let freq = powershell(
-        &format!("$sig = @'\nusing System; using System.Runtime.InteropServices; public class D {{ [DllImport(\"user32.dll\")] public static extern bool EnumDisplaySettings(string d, int m, ref DEVMODE dm); [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)] public struct DEVMODE {{ [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName; public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName; public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight; public int dmDisplayFlags; public int dmDisplayFrequency; }} }}\n'@; Add-Type $sig; $dm = New-Object D+DEVMODE; $dm.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($dm); [void][D]::EnumDisplaySettings('{device}', -1, [ref]$dm); $dm.dmDisplayFrequency"),
-        8000,
-    );
-    freq.trim().parse().unwrap_or(0)
-}
-
-fn max_hz(device: &str, current: i32) -> i32 {
-    let freq = powershell(
-        &format!("$sig = @'\nusing System; using System.Runtime.InteropServices; public class E {{ [DllImport(\"user32.dll\")] public static extern bool EnumDisplaySettings(string d, int m, ref DEVMODE dm); [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)] public struct DEVMODE {{ [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName; public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields; public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput; public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName; public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight; public int dmDisplayFlags; public int dmDisplayFrequency; }} }}\n'@; Add-Type $sig; $max=0; $i=0; $dm = New-Object E+DEVMODE; $dm.dmSize = [Runtime.InteropServices.Marshal]::SizeOf($dm); while([E]::EnumDisplaySettings('{device}', $i, [ref]$dm)) {{ if($dm.dmDisplayFrequency -gt $max) {{ $max = $dm.dmDisplayFrequency }}; $i++ }}; $max"),
-        10000,
-    );
-    let parsed = freq.trim().parse().unwrap_or(current);
-    parsed.max(current)
 }
 
 fn scan_drives(report: &mut ScanReport) {
@@ -481,15 +528,11 @@ fn paths_overlap(a: &str, b: &str) -> bool {
 }
 
 fn scan_drive_media(report: &mut ScanReport) {
-    let output = powershell(
-        "Get-PhysicalDisk | ForEach-Object { $_.DeviceId.ToString() + '|' + $_.MediaType + '|' + $_.BusType }",
-        8000,
-    );
     let mut kinds = Vec::new();
-    for line in output.lines() {
-        let parts: Vec<&str> = line.trim().split('|').collect();
-        if parts.len() < 3 { continue; }
-        let label = if parts[2].eq_ignore_ascii_case("NVMe") { "NVMe" } else if parts[1].eq_ignore_ascii_case("SSD") { "SSD" } else if parts[1].eq_ignore_ascii_case("HDD") { "HDD" } else { "Unknown" };
+    for row in crate::win::wmi::query_namespace("root\\Microsoft\\Windows\\Storage", "SELECT MediaType, BusType FROM MSFT_PhysicalDisk") {
+        let media = jlong(&row, "MediaType");
+        let bus = jlong(&row, "BusType");
+        let label = if bus == 17 { "NVMe" } else if media == 4 { "SSD" } else if media == 3 { "HDD" } else { "Unknown" };
         kinds.push(label.to_string());
     }
     if let Some(kind) = kinds.first() {
@@ -694,8 +737,8 @@ fn scan_overlays(report: &mut ScanReport) {
 }
 
 fn scan_uptime(report: &mut ScanReport) {
-    let ms = powershell("[Environment]::TickCount64", 4000);
-    let hours = ms.trim().parse::<f64>().unwrap_or(0.0) / 3_600_000.0;
+    let ms = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } as f64;
+    let hours = ms / 3_600_000.0;
     report.uptime.hours = (hours * 10.0).round() / 10.0;
     report.uptime.needs_restart = report.uptime.hours >= 72.0;
 }

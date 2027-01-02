@@ -3,8 +3,8 @@
 
 #![cfg(windows)]
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Arc;
 use windows::core::{GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Diagnostics::Etw::{
@@ -13,7 +13,7 @@ use windows::Win32::System::Diagnostics::Etw::{
     EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE, PROCESSTRACE_HANDLE,
     PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
 };
-use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::System::Performance::QueryPerformanceFrequency;
 
 const DXGI_GUID: GUID = GUID::from_u128(0xCA11C036_0102_4A2D_A6AD_F03CFED5D3C9);
 const DXGKRNL_GUID: GUID = GUID::from_u128(0x802EC45A_1E99_4B83_9920_87C98277BA9D);
@@ -27,12 +27,42 @@ const SESSION_NAME: &str = "FPSTuneFrames";
 static GAME_PID: AtomicU32 = AtomicU32::new(0);
 static QPC_FREQ: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
 
-struct TapState {
-    last_qpc: i64,
-    frames: Vec<f32>,
+const RING: usize = 16384;
+static RING_ON: AtomicBool = AtomicBool::new(false);
+static LAST_QPC: AtomicI64 = AtomicI64::new(0);
+static RING_WRITE: AtomicUsize = AtomicUsize::new(0);
+static RING_READ: AtomicUsize = AtomicUsize::new(0);
+static RING_SLOTS: [AtomicU32; RING] = [const { AtomicU32::new(0) }; RING];
+
+fn reset_ring() {
+    RING_ON.store(false, Ordering::SeqCst);
+    LAST_QPC.store(0, Ordering::SeqCst);
+    RING_WRITE.store(0, Ordering::SeqCst);
+    RING_READ.store(0, Ordering::SeqCst);
+    RING_ON.store(true, Ordering::SeqCst);
 }
 
-static STATE: Mutex<Option<TapState>> = Mutex::new(None);
+fn push_frame(ms: f32) {
+    let write = RING_WRITE.load(Ordering::Relaxed);
+    let read = RING_READ.load(Ordering::Acquire);
+    if write.wrapping_sub(read) >= RING {
+        return;
+    }
+    RING_SLOTS[write % RING].store(ms.to_bits(), Ordering::Relaxed);
+    RING_WRITE.store(write.wrapping_add(1), Ordering::Release);
+}
+
+fn take_frames() -> Vec<f32> {
+    let write = RING_WRITE.load(Ordering::Acquire);
+    let mut read = RING_READ.load(Ordering::Relaxed);
+    let mut frames = Vec::with_capacity(write.wrapping_sub(read));
+    while read != write {
+        frames.push(f32::from_bits(RING_SLOTS[read % RING].load(Ordering::Relaxed)));
+        read = read.wrapping_add(1);
+    }
+    RING_READ.store(read, Ordering::Release);
+    frames
+}
 
 pub struct FrameTap {
     stop: Arc<AtomicBool>,
@@ -45,9 +75,7 @@ pub struct FrameTap {
 impl FrameTap {
     pub fn start(game_pid: u32) -> Option<Self> {
         GAME_PID.store(game_pid, Ordering::SeqCst);
-        if let Ok(mut slot) = STATE.lock() {
-            *slot = Some(TapState { last_qpc: 0, frames: Vec::with_capacity(4096) });
-        }
+        reset_ring();
         let mut freq = 0i64;
         unsafe {
             let _ = QueryPerformanceFrequency(&mut freq);
@@ -70,11 +98,7 @@ impl FrameTap {
         if self.helper {
             return read_helper_frames(&mut self.read_at);
         }
-        STATE
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.as_mut().map(|state| std::mem::take(&mut state.frames)))
-            .unwrap_or_default()
+        take_frames()
     }
 
     pub fn stop(&mut self) {
@@ -88,6 +112,7 @@ impl FrameTap {
             stop_session(self.handle);
         }
         self.started = false;
+        RING_ON.store(false, Ordering::SeqCst);
         GAME_PID.store(0, Ordering::SeqCst);
     }
 }
@@ -137,9 +162,7 @@ pub fn run_helper() {
 impl FrameTap {
     fn start_local(game_pid: u32) -> Option<FrameTap> {
         GAME_PID.store(game_pid, Ordering::SeqCst);
-        if let Ok(mut slot) = STATE.lock() {
-            *slot = Some(TapState { last_qpc: 0, frames: Vec::with_capacity(4096) });
-        }
+        reset_ring();
         let mut freq = 0i64;
         unsafe {
             let _ = QueryPerformanceFrequency(&mut freq);
@@ -204,21 +227,24 @@ fn start_session() -> Result<CONTROLTRACE_HANDLE, String> {
         if status != ERROR_SUCCESS {
             return Err(format!("StartTrace failed: {}", status.0));
         }
-        enable(handle, &DXGI_GUID)?;
-        let _ = enable(handle, &DXGKRNL_GUID);
-        let _ = enable(handle, &D3D9_GUID);
+        enable(handle, &DXGI_GUID, u64::MAX)?;
+        // Present keyword only. The DxgKrnl Performance keyword makes some Windows builds slower.
+        if enable(handle, &DXGKRNL_GUID, 0x0000_0000_0800_0000).is_err() {
+            let _ = enable(handle, &DXGKRNL_GUID, u64::MAX & !0x4000_0000_0000_0000);
+        }
+        let _ = enable(handle, &D3D9_GUID, u64::MAX);
         Ok(handle)
     }
 }
 
-fn enable(handle: CONTROLTRACE_HANDLE, provider: &GUID) -> Result<(), String> {
+fn enable(handle: CONTROLTRACE_HANDLE, provider: &GUID, keyword: u64) -> Result<(), String> {
     unsafe {
         let status = EnableTraceEx2(
             handle,
             provider,
             EVENT_CONTROL_CODE_ENABLE_PROVIDER.0,
             5,
-            u64::MAX,
+            keyword,
             0,
             0,
             None,
@@ -286,21 +312,16 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
     if !present {
         return;
     }
-    let mut now = 0i64;
-    let _ = QueryPerformanceCounter(&mut now);
+    if !RING_ON.load(Ordering::Relaxed) {
+        return;
+    }
+    let now = rec.EventHeader.TimeStamp;
     let freq = *QPC_FREQ.get().unwrap_or(&10_000_000) as f32;
-    if let Ok(mut slot) = STATE.lock() {
-        if let Some(state) = slot.as_mut() {
-            if state.last_qpc > 0 && now > state.last_qpc {
-                let ms = ((now - state.last_qpc) as f32) * 1000.0 / freq;
-                if ms > 0.05 && ms < 1000.0 {
-                    if state.frames.len() == state.frames.capacity() {
-                        state.frames.reserve(4096);
-                    }
-                    state.frames.push(ms);
-                }
-            }
-            state.last_qpc = now;
+    let last = LAST_QPC.swap(now, Ordering::Relaxed);
+    if last > 0 && now > last {
+        let ms = ((now - last) as f32) * 1000.0 / freq;
+        if ms > 0.05 && ms < 1000.0 {
+            push_frame(ms);
         }
     }
 }

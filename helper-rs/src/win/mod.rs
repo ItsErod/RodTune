@@ -34,6 +34,7 @@ pub mod tray;
 pub mod tray_host;
 pub mod update;
 pub mod usage;
+pub mod wmi;
 
 use std::path::PathBuf;
 

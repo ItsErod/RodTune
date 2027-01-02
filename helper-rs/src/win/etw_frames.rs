@@ -46,7 +46,7 @@ impl FrameTap {
     pub fn start(game_pid: u32) -> Option<Self> {
         GAME_PID.store(game_pid, Ordering::SeqCst);
         if let Ok(mut slot) = STATE.lock() {
-            *slot = Some(TapState { last_qpc: 0, frames: Vec::new() });
+            *slot = Some(TapState { last_qpc: 0, frames: Vec::with_capacity(4096) });
         }
         let mut freq = 0i64;
         unsafe {
@@ -138,7 +138,7 @@ impl FrameTap {
     fn start_local(game_pid: u32) -> Option<FrameTap> {
         GAME_PID.store(game_pid, Ordering::SeqCst);
         if let Ok(mut slot) = STATE.lock() {
-            *slot = Some(TapState { last_qpc: 0, frames: Vec::new() });
+            *slot = Some(TapState { last_qpc: 0, frames: Vec::with_capacity(4096) });
         }
         let mut freq = 0i64;
         unsafe {
@@ -294,10 +294,10 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
             if state.last_qpc > 0 && now > state.last_qpc {
                 let ms = ((now - state.last_qpc) as f32) * 1000.0 / freq;
                 if ms > 0.05 && ms < 1000.0 {
-                    state.frames.push(ms);
-                    if state.frames.len() > 20_000 {
-                        state.frames.drain(0..5_000);
+                    if state.frames.len() == state.frames.capacity() {
+                        state.frames.reserve(4096);
                     }
+                    state.frames.push(ms);
                 }
             }
             state.last_qpc = now;

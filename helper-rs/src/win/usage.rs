@@ -11,6 +11,7 @@ use windows::Win32::System::Performance::{
 use windows::Win32::System::Threading::GetSystemTimes;
 
 static CPU_PREV: Mutex<Option<(u64, u64, u64)>> = Mutex::new(None);
+static GPU_QUERY: Mutex<Option<(isize, isize, bool)>> = Mutex::new(None);
 
 pub fn cpu_percent() -> Option<f32> {
     unsafe {
@@ -97,24 +98,34 @@ struct NvMemoryInfo {
 
 fn pdh_gpu_percent() -> Option<f32> {
     unsafe {
-        let mut query = 0isize;
-        if PdhOpenQueryW(None, 0, &mut query) != 0 {
+        let mut slot = GPU_QUERY.lock().ok()?;
+        if slot.is_none() {
+            let mut query = 0isize;
+            if PdhOpenQueryW(None, 0, &mut query) != 0 {
+                return None;
+            }
+            let mut counter = 0isize;
+            let path = wide("\\GPU Engine(*)\\Utilization Percentage");
+            if PdhAddEnglishCounterW(query, windows::core::PCWSTR(path.as_ptr()), 0, &mut counter) != 0 {
+                let _ = PdhCloseQuery(query);
+                return None;
+            }
+            let _ = PdhCollectQueryData(query);
+            *slot = Some((query, counter, false));
             return None;
         }
-        let mut counter = 0isize;
-        let path = wide("\\GPU Engine(*)\\Utilization Percentage");
-        if PdhAddEnglishCounterW(query, windows::core::PCWSTR(path.as_ptr()), 0, &mut counter) != 0 {
-            let _ = PdhCloseQuery(query);
-            return None;
+        let (query, counter, primed) = slot.as_mut().copied()?;
+        let _ = PdhCollectQueryData(query);
+        if !primed {
+            if let Some(state) = slot.as_mut() {
+                state.2 = true;
+            }
         }
-        let _ = PdhCollectQueryData(query);
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        let _ = PdhCollectQueryData(query);
+        let counter = counter;
         let mut size = 0u32;
         let mut count = 0u32;
         let _ = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
         if size == 0 {
-            let _ = PdhCloseQuery(query);
             return None;
         }
         let mut buffer = vec![0u8; size as usize];
@@ -130,8 +141,7 @@ fn pdh_gpu_percent() -> Option<f32> {
                 }
             }
         }
-        let _ = PdhCloseQuery(query);
-        if best > 0.0 { Some(best.clamp(0.0, 100.0) as f32) } else { None }
+        Some(best.clamp(0.0, 100.0) as f32)
     }
 }
 

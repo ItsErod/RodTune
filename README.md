@@ -1,6 +1,6 @@
 # FPSTune
 
-FPSTune helps a gaming PC run smoother. Version 3.2.0 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
+FPSTune helps a gaming PC run smoother. Version 3.2.1 is a Windows desktop app with a tray icon. The site at [https://fpstune.erod.dev](https://fpstune.erod.dev) is the download page and the phone BIOS guides. The old address [https://rodtune.erod.dev](https://rodtune.erod.dev) redirects there.
 
 The product name lives in `product.json`. Change that file, then rebuild, when the public name changes.
 
@@ -199,7 +199,7 @@ npx wrangler pages deploy web/dist --project-name rodtune
 The release exe is built on a Windows PC. Do not cut the GitHub release from CI. When ready to upload:
 
 ```powershell
-.\scripts\build-helper.ps1 -Upload -Tag v3.2.0
+.\scripts\build-helper.ps1 -Upload -Tag v3.2.1
 ```
 
 Auto-update still reads releases from ItsErod/RodTune. It accepts `FPSTune.exe` and also the older `RodTune-Helper.exe` asset name. v2 starts the new exe with `--no-browser`, which v3 accepts. Settings, history, and undo backups stay in Local AppData under `RodTune`.

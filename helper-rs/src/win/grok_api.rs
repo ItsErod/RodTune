@@ -37,6 +37,7 @@ pub fn start() {
         Ok(token) => token,
         Err(_) => return,
     };
+    crate::win::live::start_sampler();
     std::thread::spawn(move || {
         let Ok(server) = Server::http(format!("127.0.0.1:{PORT}")) else { return };
         for request in server.incoming_requests() {

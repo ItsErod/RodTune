@@ -46,6 +46,7 @@ static LIVE: Mutex<LiveSnapshot> = Mutex::new(LiveSnapshot {
 });
 
 static EVENTS: Mutex<Vec<LiveEvent>> = Mutex::new(Vec::new());
+static LAST_POLL_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -107,6 +108,7 @@ pub fn record_report(game_exe: &str, report: &SessionReport) {
 }
 
 pub fn snapshot() -> LiveSnapshot {
+    LAST_POLL_MS.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
     let mut live = LIVE.lock().ok().map(|guard| guard.clone()).unwrap_or_default();
     if live.game_exe.is_none() {
         if let Some((_, exe)) = crate::win::gamewatch::active_game() {
@@ -114,21 +116,39 @@ pub fn snapshot() -> LiveSnapshot {
             live.game_name = Some(friendly_name(&exe));
         }
     }
-    if live.cpu_percent.is_none() {
-        let _ = crate::win::usage::cpu_percent();
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        live.cpu_percent = crate::win::usage::cpu_percent();
-    }
-    if live.gpu_percent.is_none() {
-        live.gpu_percent = crate::win::usage::gpu_percent();
-    }
-    if live.gpu_temp_c.is_none() {
-        live.gpu_temp_c = crate::win::sensors::gpu_celsius();
-    }
-    if live.ping_ms.is_none() {
-        live.ping_ms = crate::win::ping::sample().ms;
-    }
     live
+}
+
+pub fn start_sampler() {
+    std::thread::spawn(|| loop {
+        let cpu = crate::win::usage::cpu_percent();
+        let gpu = crate::win::usage::gpu_percent();
+        let temp = crate::win::sensors::gpu_celsius();
+        let polled = now_ms().saturating_sub(LAST_POLL_MS.load(std::sync::atomic::Ordering::Relaxed)) < 5000;
+        let ping = if polled { crate::win::ping::sample().ms } else { None };
+        let game = crate::win::gamewatch::active_game();
+        if let Ok(mut guard) = LIVE.lock() {
+            if guard.game_exe.is_none() {
+                if let Some((_, exe)) = game {
+                    guard.game_exe = Some(exe.clone());
+                    guard.game_name = Some(friendly_name(&exe));
+                }
+            }
+            if cpu.is_some() {
+                guard.cpu_percent = cpu;
+            }
+            if gpu.is_some() {
+                guard.gpu_percent = gpu;
+            }
+            if temp.is_some() {
+                guard.gpu_temp_c = temp;
+            }
+            if ping.is_some() {
+                guard.ping_ms = ping;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    });
 }
 
 pub fn events_since(since: u64) -> Vec<LiveEvent> {

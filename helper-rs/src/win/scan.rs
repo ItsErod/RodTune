@@ -43,57 +43,28 @@ pub fn scan() -> ScanReport {
     report.network.link_speed = "Unknown".into();
     report.network.dns_label = "Unknown".into();
 
-    let mut mark = std::time::Instant::now();
-    let mut lap = |name: &str| {
-        if std::env::var_os("FPSTUNE_PERF").is_some() {
-            eprintln!("scan {name} {}", mark.elapsed().as_millis());
-        }
-        mark = std::time::Instant::now();
-    };
     scan_cpu_board(&mut report);
-    lap("cpu");
     scan_power(&mut report);
-    lap("power");
     scan_ram(&mut report);
-    lap("ram");
     scan_gpu(&mut report);
-    lap("gpu");
     scan_monitors(&mut report);
-    lap("monitors");
     scan_drives(&mut report);
-    lap("drives");
     scan_caches(&mut report);
-    lap("caches");
     scan_windows(&mut report);
-    lap("windows");
     report.startup_apps = startup::list();
-    lap("startup");
     scan_game_libraries(&mut report);
-    lap("libraries");
     scan_drive_media(&mut report);
-    lap("media");
     scan_games(&mut report);
-    lap("games");
     scan_pcie(&mut report);
-    lap("pcie");
     scan_thermals(&mut report);
-    lap("thermals");
     scan_network(&mut report);
-    lap("network");
     scan_overlays(&mut report);
-    lap("overlays");
     scan_uptime(&mut report);
-    lap("uptime");
     scan_vrr(&mut report);
-    lap("vrr");
     scan_display_stability(&mut report);
-    lap("display");
     scan_tune(&mut report);
-    lap("tune");
     scan_gpu_settings(&mut report);
-    lap("gpu_settings");
     scan_secure_boot(&mut report);
-    lap("secure");
     report.bios_vendor = bios::detect_vendor(&report.hardware.motherboard, &report.hardware.motherboard);
     let search = search_snapshot();
     let audit_input = crate::win::audit::collect(&report);

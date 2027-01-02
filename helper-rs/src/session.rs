@@ -72,8 +72,9 @@ pub fn median_frame_ms(frames: &[f32]) -> f32 {
         return 16.7;
     }
     let mut sorted = frames.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    sorted[sorted.len() / 2].max(0.1)
+    let mid = sorted.len() / 2;
+    sorted.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted[mid].max(0.1)
 }
 
 pub fn classify_hitch(sample: &Sample, session_age_s: u64) -> Hitch {

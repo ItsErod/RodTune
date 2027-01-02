@@ -121,10 +121,10 @@ pub fn snapshot() -> LiveSnapshot {
 
 pub fn start_sampler() {
     std::thread::spawn(|| loop {
-        let cpu = crate::win::usage::cpu_percent();
-        let gpu = crate::win::usage::gpu_percent();
-        let temp = crate::win::sensors::gpu_celsius();
         let polled = now_ms().saturating_sub(LAST_POLL_MS.load(std::sync::atomic::Ordering::Relaxed)) < 5000;
+        let cpu = if polled { crate::win::usage::cpu_percent() } else { None };
+        let gpu = if polled { crate::win::usage::gpu_percent() } else { None };
+        let temp = if polled { crate::win::sensors::gpu_celsius() } else { None };
         let ping = if polled { crate::win::ping::sample().ms } else { None };
         let game = crate::win::gamewatch::active_game();
         if let Ok(mut guard) = LIVE.lock() {
